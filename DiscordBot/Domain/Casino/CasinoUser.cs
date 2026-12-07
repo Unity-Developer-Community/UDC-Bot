@@ -92,6 +92,11 @@ public class GameStatistics
     public long TotalLossAmount { get; set; }
     public long NetProfit { get; set; }
     public double AverageProfit { get; set; }
+
+    /// <summary>The game's name as the statistics list it: every word capitalized.</summary>
+    public string DisplayName => string.IsNullOrEmpty(GameName)
+        ? "Unknown Game"
+        : string.Join(" ", GameName.Split(' ').Select(word => word.Length == 0 ? word : char.ToUpper(word[0]) + word[1..].ToLower()));
 }
 
 public class GameLeaderboardEntry

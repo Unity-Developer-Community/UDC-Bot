@@ -26,6 +26,7 @@ public sealed class CasinoHub(
     MemberDirectory members,
     TokenGiftService gifts,
     TokenHistoryService history,
+    LeaderboardService leaderboards,
     ILoggingService logging) : Hub
 {
     // Set when this connection was counted as present, so the disconnection is counted only for a connection that was.
@@ -134,6 +135,23 @@ public sealed class CasinoHub(
     /// <param name="beforeId">The ID of the last row already shown, or <c>null</c> for the newest page.</param>
     [GameAction]
     public async Task<HistoryPageDto> History(int? beforeId) => HistoryPageDto.From(await history.GetPageAsync(UserId, beforeId));
+
+    /// <summary>The member's results per game, the most played first: the numbers of <c>/casino statistics</c>.</summary>
+    [GameAction]
+    public async Task<IReadOnlyList<GameStatisticDto>> Statistics() =>
+        [.. (await casino.GetGameStatistics(UserId.ToString())).Select(GameStatisticDto.From)];
+
+    /// <summary>The 15 richest members, and the member's own row when outside them: the ranking of <c>/casino tokens leaderboard</c>.</summary>
+    [GameAction]
+    public async Task<TokenLeaderboardDto> TokenLeaderboard() => TokenLeaderboardDto.From(await leaderboards.GetTokenLeaderboardAsync(UserId));
+
+    /// <summary>The 9 best scores, and the member's own row when outside them: the ranking of <c>/casino leaderboard</c>.</summary>
+    /// <param name="game"><c>null</c> for every game, else one of <c>Slots</c>, <c>Blackjack</c>, <c>Texas Hold'em</c>, <c>Rock Paper Scissors</c> or <c>Poker</c>; any other text is refused.</param>
+    [GameAction]
+    public async Task<GameLeaderboardDto> GameLeaderboard(string? game) =>
+        LeaderboardService.IsKnownFilter(game)
+            ? GameLeaderboardDto.From(await leaderboards.GetGameLeaderboardAsync(UserId, game))
+            : throw new HubException(HubErrors.UnknownGame);
 
     #endregion
 

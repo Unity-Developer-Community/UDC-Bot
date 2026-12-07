@@ -11,8 +11,10 @@ import { loginUrl, resolveScreen } from '@/routes';
 import { renderGiftScreen } from '@/views/gift';
 import { renderHeader } from '@/views/header';
 import { renderHistoryScreen } from '@/views/history';
+import { renderLeaderboardsScreen } from '@/views/leaderboards';
 import { renderLobby } from '@/views/lobby';
 import { statusPage } from '@/views/pages';
+import { renderStatisticsScreen } from '@/views/statistics';
 
 export interface AppDeps {
   /** Started once the lobby is shown. Without one the games are not playable. */
@@ -120,6 +122,12 @@ export async function startApp(root: HTMLElement, deps: AppDeps = {}): Promise<v
         let opened: { element: HTMLElement; destroy: () => void } | undefined;
         if (toolId === 'history') {
           opened = renderHistoryScreen({ api, onBack: back });
+        }
+        else if (toolId === 'statistics') {
+          opened = renderStatisticsScreen({ api, onBack: back });
+        }
+        else if (toolId === 'leaderboards') {
+          opened = renderLeaderboardsScreen({ api, onBack: back });
         }
         else if (toolId === 'gift') {
           opened = renderGiftScreen({

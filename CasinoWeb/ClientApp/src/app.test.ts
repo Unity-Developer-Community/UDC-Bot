@@ -173,8 +173,9 @@ describe('startApp', () => {
   describe('token tools', () => {
     function toolConnection(invoke: (method: string, ...args: unknown[]) => Promise<unknown>) {
       const handlers = new Map<string, (...args: unknown[]) => void>();
+      const invokeMock = vi.fn(invoke);
       const connection = {
-        invoke: vi.fn(invoke),
+        invoke: invokeMock,
         on: (method: string, handler: (...args: unknown[]) => void) => {
           handlers.set(method, handler);
           return () => handlers.delete(method);
@@ -184,16 +185,16 @@ describe('startApp', () => {
         start: async () => Promise.resolve(),
         status: 'idle',
       } as unknown as CasinoConnection;
-      return { connection, push: (method: string, ...args: unknown[]) => handlers.get(method)?.(...args) };
+      return { connection, invoke: invokeMock, push: (method: string, ...args: unknown[]) => handlers.get(method)?.(...args) };
     }
 
-    it('lists History and Gift under Tokens only when there is a connection', async () => {
+    it('lists History, Statistics, Leaderboards and Gift under Tokens only when there is a connection', async () => {
       const { connection } = toolConnection(async () => new Promise(() => {}));
 
       const connected = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
       const offline = await render({ fetchFn: serve(200, me), pathname: '/' });
 
-      expect([...connected.querySelectorAll('.tool h3')].map(e => e.textContent)).toEqual(['History', 'Gift']);
+      expect([...connected.querySelectorAll('.tool h3')].map(e => e.textContent)).toEqual(['History', 'Statistics', 'Leaderboards', 'Gift']);
       expect(offline.querySelector('.tool')).toBeNull();
     });
 
@@ -208,6 +209,27 @@ describe('startApp', () => {
 
       root.querySelector<HTMLButtonElement>('[data-tool=gift] button')!.click();
       expect(root.querySelector('.game-screen h1')?.textContent).toBe('Gift tokens');
+      root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
+      expect(root.querySelector('.lobby')).not.toBeNull();
+    });
+
+    it('opens Statistics and Leaderboards from the lobby and returns to it', async () => {
+      const { connection, invoke } = toolConnection(async (method) => {
+        if (method === 'Statistics')
+          return Promise.resolve([]);
+        return Promise.resolve({ top: [], totalPlayers: 0, you: null });
+      });
+      const root = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
+
+      root.querySelector<HTMLButtonElement>('[data-tool=statistics] button')!.click();
+      expect(root.querySelector('.game-screen h1')?.textContent).toBe('Statistics');
+      root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
+      expect(root.querySelector('.lobby')).not.toBeNull();
+
+      root.querySelector<HTMLButtonElement>('[data-tool=leaderboards] button')!.click();
+      expect(root.querySelector('.game-screen h1')?.textContent).toBe('Leaderboards');
+      expect(invoke).toHaveBeenCalledWith('TokenLeaderboard');
+      expect(invoke).toHaveBeenCalledWith('GameLeaderboard', null);
       root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
       expect(root.querySelector('.lobby')).not.toBeNull();
     });

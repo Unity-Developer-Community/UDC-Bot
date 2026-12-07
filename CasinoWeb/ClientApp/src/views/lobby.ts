@@ -21,6 +21,8 @@ export interface TokenTool {
 /** The things a member does with their tokens outside a game; each opens a screen. */
 export const TOKEN_TOOLS: readonly TokenTool[] = [
   { id: 'history', title: 'History', description: 'Every token you won, lost, gifted or received.' },
+  { id: 'statistics', title: 'Statistics', description: 'Your wins, losses and profit in each game.' },
+  { id: 'leaderboards', title: 'Leaderboards', description: 'The richest members and the best players.' },
   { id: 'gift', title: 'Gift', description: 'Send tokens to another member.' },
 ];
 

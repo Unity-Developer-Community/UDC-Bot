@@ -1,4 +1,5 @@
 using CasinoWeb.Tokens;
+using DiscordBot.Domain;
 
 namespace CasinoWeb.Hubs;
 
@@ -46,3 +47,40 @@ public sealed record BalanceChangedDto(long Balance, GiftNoticeDto? Gift);
 
 /// <param name="From">The giver's name.</param>
 public sealed record GiftNoticeDto(string From, long Amount);
+
+/// <summary>One game of <c>/casino statistics</c>, with its numbers.</summary>
+/// <param name="Game">The game's name as the statistics list it.</param>
+/// <param name="WinPercentage">0 to 100.</param>
+/// <param name="NetProfit">Won minus lost tokens.</param>
+public sealed record GameStatisticDto(string Game, int TotalGames, int Wins, int Losses, double WinPercentage, long NetProfit, double AverageProfit)
+{
+    public static GameStatisticDto From(GameStatistics statistics) => new(
+        statistics.DisplayName, statistics.TotalGames, statistics.Wins, statistics.Losses, statistics.WinPercentage, statistics.NetProfit, statistics.AverageProfit);
+}
+
+public sealed record TokenStandingDto(int Rank, string Name, long Tokens, bool IsYou)
+{
+    public static TokenStandingDto From(TokenStanding standing) => new(standing.Rank, standing.Name, standing.Tokens, standing.IsYou);
+}
+
+/// <param name="You">The caller's own row when outside <paramref name="Top"/>.</param>
+public sealed record TokenLeaderboardDto(IReadOnlyList<TokenStandingDto> Top, TokenStandingDto? You, int TotalPlayers)
+{
+    public static TokenLeaderboardDto From(TokenLeaderboard board) =>
+        new([.. board.Top.Select(TokenStandingDto.From)], board.You is { } you ? TokenStandingDto.From(you) : null, board.TotalPlayers);
+}
+
+/// <param name="Score">Win rate × log10(games + 1), the ranking of <c>/casino leaderboard</c>.</param>
+/// <param name="WinPercentage">0 to 100.</param>
+public sealed record GameStandingDto(int Rank, string Name, double Score, int TotalGames, int Wins, int Losses, double WinPercentage, long NetProfit, bool IsYou)
+{
+    public static GameStandingDto From(GameStanding standing) => new(
+        standing.Rank, standing.Name, standing.Score, standing.TotalGames, standing.Wins, standing.Losses, standing.WinPercentage, standing.NetProfit, standing.IsYou);
+}
+
+/// <param name="You">The caller's own row when outside <paramref name="Top"/>.</param>
+public sealed record GameLeaderboardDto(IReadOnlyList<GameStandingDto> Top, GameStandingDto? You, int TotalPlayers)
+{
+    public static GameLeaderboardDto From(GameLeaderboard board) =>
+        new([.. board.Top.Select(GameStandingDto.From)], board.You is { } you ? GameStandingDto.From(you) : null, board.TotalPlayers);
+}

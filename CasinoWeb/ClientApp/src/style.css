@@ -231,6 +231,60 @@ h1, h2, p {
   font-variant-numeric: tabular-nums;
 }
 
+.stat-cards,
+.standings,
+.stat-lines {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat-card,
+.standing {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+}
+
+.stat-card h2,
+.board h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.stat-lines,
+.standing-detail,
+.standings-footer {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.board {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.board .message:empty {
+  display: none;
+}
+
+.standing-title {
+  font-weight: 600;
+}
+
+.standing[data-you='true'] {
+  border-color: var(--color-accent);
+}
+
+.own-row {
+  border-style: dashed;
+}
+
 .button.small {
   padding: 0.25rem 0.75rem;
 }

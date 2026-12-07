@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.3.
+Status: approved; next: #417.4.
 
 ## Goal
 
@@ -73,10 +73,14 @@ Needs you: gift a small amount to a second account and compare both histories on
 
 Depends on: #417.1.
 
-- [ ] Bot: per-user `Game` query, `GetGameStatistics(string)`, balance tie order, `LeaderboardGame` in `/casino leaderboard`; tests (AC6, AC7).
-- [ ] Casino: `Statistics`, `TokenLeaderboard`, `GameLeaderboard`, cache; hub tests; `CasinoWeb/README.md`. Client: two screens; vitest; screenshots.
-- [ ] `docs/casino.md`: Slots and Texas Hold'em are now in the leaderboard filter.
+- [x] Bot: per-user `Game` query, `GetGameStatistics(string)`, balance tie order, `LeaderboardGame` in `/casino leaderboard`; tests (AC6, AC7).
+- [x] Casino: `Statistics`, `TokenLeaderboard`, `GameLeaderboard`, cache; hub tests; `CasinoWeb/README.md`. Client: two screens; vitest; screenshots.
+- [x] `docs/casino.md`: Slots and Texas Hold'em are now in the leaderboard filter.
 
+Decided during the run: a game filter the web does not know is refused with a `HubException` carrying the new code `unknown-game` (`HubErrors.UnknownGame`, listed in the client's `HUB_ERRORS`), as the other refusals are, instead of a status field in the answer; the alternative is a result with a status; change it in `CasinoHub.GameLeaderboard` and `refusal.ts`.
+Decided during the run: `LeaderboardGame` and the filter names (`LeaderboardGames.Names`) live in `DiscordBot/Domain/Casino/LeaderboardGame.cs`, so Discord's choices and the web's allow-list share one list, and Discord's choice for the five-card draw reads `Poker (five-card draw)` now that Texas Hold'em sits beside it (the stored name stays `Poker`); the alternative is the enum in the module file and a copy of the names in the casino, or the old label `Poker`; change it in that file.
+Decided during the run: the web shows a member without a stored name (including the member's own row) as `Unknown User`, as Discord does, and groups digits in profits (`+1,200`) where Discord's statistics print `+1200`; the values are the same. The alternative is the login name on the member's own row and ungrouped numbers; change it in `LeaderboardService` and `views/numbers.ts`.
+Decided during the run: equal balances are ordered by `UserID COLLATE "C"` (byte order, like the ordinal tie order of the game leaderboard) in `GetTopTokenHolders`; the alternative is the database's collation; change it in `CasinoRepository.cs`.
 Visible after: Statistics and Leaderboards screens; Slots and Texas Hold'em in Discord's leaderboard filter.
 Needs you: compare the web numbers with `/casino statistics` and `/casino leaderboard` (at the end).
 

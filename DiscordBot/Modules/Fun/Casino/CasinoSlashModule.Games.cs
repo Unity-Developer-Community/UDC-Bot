@@ -456,15 +456,6 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
 
     #region Misc Methods
 
-    private string CapitalizeWords(string input)
-    {
-        if (string.IsNullOrEmpty(input))
-            return input;
-
-        return string.Join(" ", input.Split(' ').Select(word =>
-            string.IsNullOrEmpty(word) ? word : char.ToUpper(word[0]) + word.Substring(1).ToLower()));
-    }
-
     private void AddLeaderboardEntry(EmbedBuilder embed, GameLeaderboardEntry entry, int position, bool inline = true)
     {
         var prefix = position switch
@@ -517,7 +508,7 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
 
             foreach (var game in statistics)
             {
-                var gameDisplayName = game.GameName != null ? CapitalizeWords(game.GameName) : "Unknown Game";
+                var gameDisplayName = game.DisplayName;
                 var winRateIcon = game.WinPercentage >= 50 ? "📈" : "📉";
                 var profitIcon = game.NetProfit >= 0 ? "💰" : "💸";
 
@@ -559,7 +550,7 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
     [SlashCommand("leaderboard", "View the leaderboard of best players by game performance")]
     public async Task GameLeaderboard(
             [Summary("game", "Specific game to show leaderboard for (leave empty for global leaderboard)")]
-            CasinoGame? game = null,
+            LeaderboardGame? game = null,
             [Summary("user", "Show rank for specific user (leave empty for your own rank)")]
             IUser? user = null)
     {
@@ -569,14 +560,8 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
 
         try
         {
-            // Map enum to actual game name stored in database
-            var gameName = game?.ToString() switch
-            {
-                "Blackjack" => "Blackjack",
-                "RockPaperScissors" => "Rock Paper Scissors",
-                "Poker" => "Poker",
-                _ => null
-            };
+            // The name the game's transactions carry in the database
+            var gameName = game?.NameOf();
 
             var leaderboard = await CasinoService.GetGameLeaderboard(gameName, 9, (user ?? Context.User).Id.ToString());
 

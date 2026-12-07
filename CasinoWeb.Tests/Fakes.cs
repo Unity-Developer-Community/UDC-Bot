@@ -104,7 +104,11 @@ public sealed class FakeCasinoRepo : ICasinoRepo
         return Task.FromResult(tokenTransaction);
     }
 
-    public Task<IList<CasinoUser>> GetTopTokenHolders(int limit) => throw new NotSupportedException();
+    /// <summary>Like the SQL statement: richest first, equal balances by account ID. Copies, as rows read from a table are: a later balance change must not reach a list already read.</summary>
+    public Task<IList<CasinoUser>> GetTopTokenHolders(int limit) =>
+        Task.FromResult<IList<CasinoUser>>([.. Users.Values.OrderByDescending(u => u.Tokens).ThenBy(u => u.UserID, StringComparer.Ordinal).Take(limit)
+            .Select(u => new CasinoUser { UserID = u.UserID, Tokens = u.Tokens, DisplayName = u.DisplayName })]);
+
     public Task UpdateTokens(string userId, long tokens, DateTime updatedAt) => throw new NotSupportedException();
     /// <summary>Like the SQL statement: the balance never goes below 0, and a missing user changes nothing.</summary>
     public Task<long?> AdjustTokens(string userId, long delta, DateTime updatedAt)
@@ -192,7 +196,35 @@ public sealed class FakeCasinoRepo : ICasinoRepo
     }
     public Task<IList<TokenTransaction>> GetRecentTransactions(int limit) => throw new NotSupportedException();
     public Task ClearAllTransactions() => throw new NotSupportedException();
-    public Task<IList<TokenTransaction>> GetTransactionsOfType(string transactionType) => throw new NotSupportedException();
+
+    /// <summary>Makes the transaction reads of a whole kind fail, as when the database drops.</summary>
+    public bool FailTransactionReads { get; set; }
+
+    /// <summary>Counts the reads of a whole kind, to see how often a ranking reaches the database.</summary>
+    public int TransactionsOfTypeReads { get; private set; }
+
+    public Task<IList<TokenTransaction>> GetTransactionsOfType(string transactionType)
+    {
+        TransactionsOfTypeReads++;
+        if (FailTransactionReads)
+            throw new InvalidOperationException("The database is down.");
+        lock (Transactions)
+        {
+            return Task.FromResult<IList<TokenTransaction>>([.. OfType(transactionType).OrderByDescending(t => t.CreatedAt)]);
+        }
+    }
+
+    public Task<IList<TokenTransaction>> GetUserTransactionsOfType(string userId, string transactionType)
+    {
+        if (FailTransactionReads)
+            throw new InvalidOperationException("The database is down.");
+        lock (Transactions)
+        {
+            return Task.FromResult<IList<TokenTransaction>>([.. OfType(transactionType).Where(t => t.UserID == userId).OrderByDescending(t => t.CreatedAt)]);
+        }
+    }
+
+    private IEnumerable<TokenTransaction> OfType(string transactionType) => Transactions.Where(t => t.TransactionType == transactionType);
     /// <summary>The jackpot in hundredths of a token, kept like the SQL statements keep it.</summary>
     public long Pot { get; set; } = SlotSettlementMath.JackpotFloorHundredths;
 

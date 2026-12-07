@@ -15,7 +15,8 @@ public interface ICasinoRepo
     [Sql($"SELECT * FROM {CasinoProps.CasinoTableName} WHERE {CasinoProps.UserID} = @userId")]
     Task<CasinoUser> GetCasinoUser(string userId);
 
-    [Sql($"SELECT * FROM {CasinoProps.CasinoTableName} ORDER BY {CasinoProps.Tokens} DESC LIMIT @limit")]
+    /// <summary>Richest first; equal balances by account ID in byte order (like the game leaderboard's ordinal ties), so the order never changes between two reads (Discord and the web rank the same way).</summary>
+    [Sql($"SELECT * FROM {CasinoProps.CasinoTableName} ORDER BY {CasinoProps.Tokens} DESC, {CasinoProps.UserID} COLLATE \"C\" LIMIT @limit")]
     Task<IList<CasinoUser>> GetTopTokenHolders(int limit);
 
     [Sql($"UPDATE {CasinoProps.CasinoTableName} SET {CasinoProps.Tokens} = @tokens, {CasinoProps.UpdatedAt} = @updatedAt WHERE {CasinoProps.UserID} = @userId")]
@@ -124,6 +125,10 @@ public interface ICasinoRepo
 
     [Sql($"SELECT * FROM {CasinoProps.TransactionTableName} WHERE {CasinoProps.TransactionType} = @transactionType ORDER BY {CasinoProps.TransactionCreatedAt} DESC")]
     Task<IList<TokenTransaction>> GetTransactionsOfType(string transactionType);
+
+    /// <summary>One user's transactions of a kind, newest first: a member's statistics need no other player's rows.</summary>
+    [Sql($"SELECT * FROM {CasinoProps.TransactionTableName} WHERE {CasinoProps.TransactionUserID} = @userId AND {CasinoProps.TransactionType} = @transactionType ORDER BY {CasinoProps.TransactionCreatedAt} DESC")]
+    Task<IList<TokenTransaction>> GetUserTransactionsOfType(string userId, string transactionType);
 
     // Slots jackpot (amounts in hundredths of a token)
     [Sql($"SELECT * FROM {JackpotProps.TableName} WHERE {JackpotProps.Id} = {JackpotProps.RowId}")]

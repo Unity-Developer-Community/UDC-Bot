@@ -297,8 +297,57 @@ export interface BalanceChanged {
   gift: GiftNotice | null;
 }
 
+/** One game of the member's statistics, with the numbers `/casino statistics` shows. */
+export interface GameStatistic {
+  averageProfit: number;
+  game: string;
+  losses: number;
+  /** Won minus lost tokens. */
+  netProfit: number;
+  totalGames: number;
+  wins: number;
+  /** 0 to 100. */
+  winPercentage: number;
+}
+
+export interface TokenStanding {
+  isYou: boolean;
+  /** Discord's `Unknown User` for a member who left. */
+  name: string;
+  rank: number;
+  tokens: number;
+}
+
+/** The richest members; `you` is the member's own row when it is outside `top`. */
+export interface TokenLeaderboard {
+  top: TokenStanding[];
+  totalPlayers: number;
+  you: TokenStanding | null;
+}
+
+export interface GameStanding {
+  name: string;
+  isYou: boolean;
+  losses: number;
+  netProfit: number;
+  rank: number;
+  /** Win rate × log10(games + 1). */
+  score: number;
+  totalGames: number;
+  /** 0 to 100. */
+  winPercentage: number;
+  wins: number;
+}
+
+/** The best scores; `you` is the member's own row when it is outside `top`. */
+export interface GameLeaderboard {
+  top: GameStanding[];
+  totalPlayers: number;
+  you: GameStanding | null;
+}
+
 /** The messages of the `HubException`s a refused call carries (`CasinoWeb/Hubs/HubErrors.cs`). */
-export const HUB_ERRORS = ['casino-closed', 'session-expired', 'slow-down'] as const;
+export const HUB_ERRORS = ['casino-closed', 'session-expired', 'slow-down', 'unknown-game'] as const;
 export type HubErrorCode = typeof HUB_ERRORS[number];
 
 /** The server's reason for refusing a call, when the error is one of its refusals (the library wraps the message in a longer text). */

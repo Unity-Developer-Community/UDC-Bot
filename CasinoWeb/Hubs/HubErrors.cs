@@ -7,4 +7,5 @@ public static class HubErrors
     public const string CasinoClosed = "casino-closed";
     public const string SessionExpired = "session-expired";
     public const string BadUser = "bad-user";
+    public const string UnknownGame = "unknown-game";
 }

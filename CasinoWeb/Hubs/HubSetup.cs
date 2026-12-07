@@ -47,13 +47,14 @@ public static class HubSetup
         return services;
     }
 
-    /// <summary>Gifts and the token history, which name members from what the bot stored on the accounts.</summary>
+    /// <summary>Gifts, the token history and the leaderboards, which name members from what the bot stored on the accounts.</summary>
     private static IServiceCollection AddCasinoTokens(this IServiceCollection services)
     {
         services.AddSingleton<MemberDirectory>();
         services.AddSingleton<TransactionFormatter>();
         services.AddSingleton<TokenGiftService>();
         services.AddSingleton<TokenHistoryService>();
+        services.AddSingleton<LeaderboardService>();
         return services;
     }
 

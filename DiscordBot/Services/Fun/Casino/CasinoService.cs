@@ -170,16 +170,18 @@ public class CasinoService
 
     #region Game Statistics
 
-    public async Task<List<GameStatistics>> GetGameStatistics(IUser user)
+    public Task<List<GameStatistics>> GetGameStatistics(IUser user) => GetGameStatistics(user.Id.ToString());
+
+    /// <summary>One member's results per game, the most played first: the numbers of <c>/casino statistics</c> and of the web Statistics page.</summary>
+    public async Task<List<GameStatistics>> GetGameStatistics(string userId)
     {
         try
         {
             var casinoQuery = _databaseService.CasinoQuery ?? throw new InvalidOperationException("Casino database is not available");
-            var gameTransactions = await casinoQuery.GetTransactionsOfType(nameof(TransactionKind.Game));
+            var gameTransactions = await casinoQuery.GetUserTransactionsOfType(userId, nameof(TransactionKind.Game));
 
             // Group transactions by game type
             var gameGroups = gameTransactions
-                .Where(t => t.UserID == user.Id.ToString())
                 .Where(t => t.Details != null && t.Details.ContainsKey("game"))
                 .GroupBy(t => t.Details?["game"])
                 .ToList();

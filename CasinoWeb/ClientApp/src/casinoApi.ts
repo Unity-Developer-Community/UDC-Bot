@@ -1,4 +1,4 @@
-import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableSummary, TableUpdate } from '@/protocol';
+import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GameLeaderboard, GameStatistic, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableSummary, TableUpdate, TokenLeaderboard } from '@/protocol';
 
 import { hubErrorCode } from '@/protocol';
 
@@ -41,6 +41,14 @@ export class CasinoApi {
   /** Claims the daily reward; `notYet` when the last claim, here or in Discord, is too recent. */
   async claimDailyReward(): Promise<DailyClaim> {
     return this.call('ClaimDailyReward');
+  }
+
+  /**
+   * The best scores for one game, or for every game when `game` is `null`. The server refuses a name outside the five it
+   * knows (`LEADERBOARD_GAMES`).
+   */
+  async gameLeaderboard(game: string | null): Promise<GameLeaderboard> {
+    return this.call('GameLeaderboard', game);
   }
 
   async getState(): Promise<HubState> {
@@ -100,6 +108,11 @@ export class CasinoApi {
     return this.call('SlotsToggleHold', offerId, reel);
   }
 
+  /** The member's results per game, the most played first. */
+  async statistics(): Promise<GameStatistic[]> {
+    return this.call('Statistics');
+  }
+
   async tableAddAi(): Promise<TableCall> {
     return this.call('TableAddAi');
   }
@@ -133,6 +146,11 @@ export class CasinoApi {
   /** Follows a table with public information only. */
   async tableWatch(tableId: number): Promise<TableCall> {
     return this.call('TableWatch', tableId);
+  }
+
+  /** The 15 richest members, and the member's own row when outside them. */
+  async tokenLeaderboard(): Promise<TokenLeaderboard> {
+    return this.call('TokenLeaderboard');
   }
 
   private async call<T>(method: string, ...args: unknown[]): Promise<T> {

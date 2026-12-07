@@ -10,6 +10,8 @@ export function refusalMessage(error: unknown, fallback: string): string {
         return 'Your login ended.';
       case 'slow-down':
         return 'Slow down: try again in a moment.';
+      case 'unknown-game':
+        return 'That game has no leaderboard.';
     }
   }
   return fallback;

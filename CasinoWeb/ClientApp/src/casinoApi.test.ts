@@ -29,6 +29,28 @@ describe('casino API token calls', () => {
     ]);
   });
 
+  it('calls the statistics and leaderboard methods of the hub with their arguments', async () => {
+    const { api, invoke } = setup();
+
+    await api.statistics();
+    await api.tokenLeaderboard();
+    await api.gameLeaderboard(null);
+    await api.gameLeaderboard('Texas Hold\'em');
+
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ['Statistics'],
+      ['TokenLeaderboard'],
+      ['GameLeaderboard', null],
+      ['GameLeaderboard', 'Texas Hold\'em'],
+    ]);
+  });
+
+  it('turns the refusal of an unknown game filter into a CallRefusedError', async () => {
+    const { api } = setup(async () => Promise.reject(new Error('An unexpected error occurred invoking \'GameLeaderboard\': unknown-game')));
+
+    await expect(api.gameLeaderboard('Roulette')).rejects.toMatchObject({ code: 'unknown-game' });
+  });
+
   it('listens to the balance push under its hub name', () => {
     const { api, on } = setup();
     const handler = vi.fn();
