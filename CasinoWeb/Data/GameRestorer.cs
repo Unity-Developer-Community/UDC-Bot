@@ -1,0 +1,93 @@
+using CasinoWeb.Tables;
+using DiscordBot.Services.Logging;
+
+namespace CasinoWeb.Data;
+
+/// <summary>
+/// Runs before the server takes requests, so a restart (a deploy or a crash) loses no game. It creates the casino's own tables,
+/// puts every saved poker table back through <see cref="TableService.RestoreAsync"/>, which reconciles each running hand with
+/// the bets in play, then gives back every bet in play that no restored game holds (a stop or a crash left it, or its game could
+/// not be restored), logging each with the user, the game and the amount, and deletes the saved games it did not restore.
+/// A game that cannot be read or replayed is dropped on its own, so one bad save cannot stop the casino from starting; a database
+/// that cannot be read stops the start.
+/// </summary>
+public sealed class GameRestorer(IWebCasinoStore store, GameSaves saves, TableService tables, ILoggingService logging) : IHostedService
+{
+    private const string Log = "CasinoStart";
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await store.EnsureTablesAsync(cancellationToken);
+        var games = await store.GetGamesAsync();
+        var betsInPlay = await store.GetStakesAsync();
+
+        var restored = new HashSet<string>();
+        var held = new HashSet<(string Game, string UserId)>();
+        foreach (var game in games.OrderBy(g => g.Game, StringComparer.Ordinal))
+        {
+            if (!GameKeys.TryParsePoker(game.Game, out var tableId))
+            {
+                await logging.LogChannelAndFile($"{Log}: dropped the saved game {game.Game}, which this casino does not restore", ExtendedLogSeverity.Warning);
+                continue;
+            }
+
+            // Whatever becomes of the table, its id is not given to a new one: a bet of its hands may still be in play under it.
+            tables.ReserveId(tableId);
+            try
+            {
+                var snapshot = saves.Read<TableSnapshot>(game.State);
+                if (snapshot.Id != tableId)
+                {
+                    throw new InvalidOperationException($"The saved game {game.Game} holds table {snapshot.Id}");
+                }
+
+                var (open, bets) = await tables.RestoreAsync(snapshot, game.UpdatedAt, betsInPlay);
+                held.UnionWith(bets);
+                if (open)
+                {
+                    restored.Add(game.Game);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await logging.LogChannelAndFile(
+                    $"{Log}: ERROR dropped the saved game {game.Game}, it cannot be restored: {ex.Message}. Its bets in play are given back.", ExtendedLogSeverity.Error);
+            }
+        }
+
+        foreach (var stake in await store.GetStakesAsync())
+        {
+            if (held.Contains((stake.Game, stake.UserId)))
+            {
+                continue;
+            }
+
+            try
+            {
+                var given = await store.GiveBackAsync(stake.UserId, stake.Game);
+                await logging.LogChannelAndFile($"{Log}: gave back {given} tokens to user {stake.UserId}, game {stake.Game}, left in play by a stop or a crash");
+            }
+            catch (Exception ex)
+            {
+                // The bet stays in play, and the next start tries again.
+                await logging.LogChannelAndFile(
+                    $"{Log}: ERROR giving back {stake.Amount} tokens to user {stake.UserId}, game {stake.Game}: {ex.Message}. It stays in play until the next start.",
+                    ExtendedLogSeverity.Error);
+            }
+        }
+
+        foreach (var game in games.Where(g => !restored.Contains(g.Game)))
+        {
+            try
+            {
+                await store.DeleteGameAsync(game.Game);
+            }
+            catch (Exception ex)
+            {
+                await logging.LogChannelAndFile($"{Log}: ERROR deleting the saved game {game.Game}: {ex.Message}. The next start drops it again.", ExtendedLogSeverity.Error);
+            }
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}

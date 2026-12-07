@@ -130,12 +130,6 @@ public sealed class PostgresWebCasinoStore : IWebCasinoStore
         return [.. rows.Select(r => new SavedGame(r.Game, r.State, new DateTimeOffset(DateTime.SpecifyKind(r.UpdatedAt, DateTimeKind.Utc))))];
     }
 
-    public async Task DeleteAllGamesAsync()
-    {
-        await using var connection = new NpgsqlConnection(_connectionString);
-        await connection.ExecuteSqlAsync($"DELETE FROM {GamesTable}");
-    }
-
     private sealed record GameRow(string Game, byte[] State, DateTime UpdatedAt);
 
     private async Task<DbConnectionWrapper> OpenAsync()

@@ -36,14 +36,14 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
     public const string WebhookToken = "fake-webhook-token_123";
     public const string WebhookUrl = "https://discord.com/api/webhooks/9876543210/" + WebhookToken;
 
-    public string KeysPath { get; } = Directory.CreateTempSubdirectory().FullName;
+    public string KeysPath { get; }
     public string WebRootPath { get; }
     public FakeDiscordHandler Discord { get; } = new();
-    public FakeCasinoDatabase Database { get; } = new();
+    public FakeCasinoDatabase Database { get; }
     public FakeWebCasinoStore Store { get; }
     public FakeSlotsLedger SlotsLedger { get; } = new();
     public ScriptedSlotRandom SlotRandom { get; } = new();
-    public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
+    public FakeTimeProvider Clock { get; }
     public FakeWebhookHandler Webhook { get; } = new();
     public FakeSlotsRenderer Renderer { get; } = new();
     public CapturingLoggerProvider Logs { get; } = new();
@@ -125,21 +125,43 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (!disposing)
             return;
-        foreach (var folder in new[] { KeysPath, WebRootPath })
+        // The key ring of a restarted casino is the next one's too: the last factory to be disposed deletes it.
+        foreach (var folder in _keysHandedOver ? new[] { WebRootPath } : [KeysPath, WebRootPath])
         {
             if (Directory.Exists(folder))
                 Directory.Delete(folder, recursive: true);
         }
     }
 
+    private bool _keysHandedOver;
+
     /// <param name="withClient">Whether the web root holds a built client; false is a checkout that never ran <c>npm run build</c>.</param>
     public CasinoWebFactory(bool withClient = true)
+        : this(null, withClient)
     {
-        Store = new FakeWebCasinoStore(Database.Repo);
+    }
+
+    private CasinoWebFactory(CasinoWebFactory? previous, bool withClient = true)
+    {
+        Database = previous?.Database ?? new FakeCasinoDatabase();
+        Store = previous?.Store ?? new FakeWebCasinoStore(Database.Repo);
+        Clock = previous?.Clock ?? new FakeTimeProvider(DateTimeOffset.UtcNow);
+        KeysPath = previous?.KeysPath ?? Directory.CreateTempSubdirectory().FullName;
+        if (previous is not null)
+        {
+            previous._keysHandedOver = true;
+        }
+
         WebRootPath = Directory.CreateTempSubdirectory().FullName;
         if (withClient)
             File.WriteAllText(Path.Combine(WebRootPath, "index.html"), ClientHtml);
     }
+
+    /// <summary>
+    /// A new casino process over what this one leaves: the same database, saved games, key ring and clock. Dispose this one
+    /// (or stop its tables, to model a graceful stop) before using the new one; dropping it without a stop is a crash.
+    /// </summary>
+    public CasinoWebFactory Restart() => new(this);
 
     public const string ClientHtml = "<!doctype html><title>client</title>";
 

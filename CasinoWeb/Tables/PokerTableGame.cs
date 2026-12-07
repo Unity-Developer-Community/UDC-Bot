@@ -53,6 +53,23 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
     public GameSnapshot Snapshot() =>
         new PokerGameSnapshot(_button, _previousButton, _record is null ? null : _record with { Moves = [.. _journal] });
 
+    public void Restore(GameSnapshot snapshot)
+    {
+        if (snapshot is not PokerGameSnapshot poker)
+        {
+            throw new InvalidOperationException($"A poker table cannot restore a {snapshot.GetType().Name}");
+        }
+
+        // The hand is replayed before anything is set, so a snapshot that cannot be replayed leaves the game untouched.
+        var hand = poker.Hand?.Replay();
+        _hand = hand;
+        _record = poker.Hand;
+        _journal.Clear();
+        _journal.AddRange(poker.Hand?.Moves ?? []);
+        _button = poker.Button;
+        _previousButton = poker.PreviousButton;
+    }
+
     public ActionQuote Price(int seat, TableAction action)
     {
         if (_hand is not { IsComplete: false } hand)

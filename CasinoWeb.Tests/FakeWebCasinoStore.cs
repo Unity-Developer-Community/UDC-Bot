@@ -62,8 +62,17 @@ public sealed class FakeWebCasinoStore(FakeCasinoRepo repo) : IWebCasinoStore
         return true;
     });
 
+    /// <summary>Users whose settlement throws, as when the database drops during one player's payment.</summary>
+    public HashSet<string> FailSettleFor { get; } = [];
+
+    /// <summary>Runs when a settlement is asked for, before it does anything: a test uses it to make the next saves fail, as a crash after the save of a finished hand does.</summary>
+    public Action? BeforeSettle { get; set; }
+
     public Task<Settlement?> SettleAsync(string userId, string game, long staked, long credited, long recordedAmount, Dictionary<string, string> details) => RunAsync<Settlement?>(async () =>
     {
+        BeforeSettle?.Invoke();
+        if (FailSettleFor.Contains(userId))
+            throw new InvalidOperationException("The database is down.");
         if (!_stakes.TryGetValue((game, userId), out var held))
             return null;
 
@@ -120,8 +129,6 @@ public sealed class FakeWebCasinoStore(FakeCasinoRepo repo) : IWebCasinoStore
     /// <summary>Every <see cref="SaveGameAsync"/> call, the failed ones included.</summary>
     public int SaveAttempts { get; private set; }
 
-    public int DeletedGamesCount { get; private set; }
-
     public Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt) => RunAsync(() =>
     {
         SaveAttempts++;
@@ -140,13 +147,6 @@ public sealed class FakeWebCasinoStore(FakeCasinoRepo repo) : IWebCasinoStore
     });
 
     public Task<IReadOnlyList<SavedGame>> GetGamesAsync() => RunAsync(() => Task.FromResult<IReadOnlyList<SavedGame>>([.. Games.Values]));
-
-    public Task DeleteAllGamesAsync() => RunAsync(() =>
-    {
-        DeletedGamesCount++;
-        Games.Clear();
-        return Task.FromResult(true);
-    });
 
     private async Task<long> PayAsync(string userId, long credited, long recordedAmount, Dictionary<string, string> details)
     {

@@ -21,6 +21,8 @@ export const RECONNECT_DELAYS_MS = [0, 2000, 10000, 30000];
 export class CasinoConnection {
   private readonly listeners = new Set<(status: ConnectionStatus) => void>();
   private readonly lostListeners = new Set<() => void>();
+  private readonly reconnectedListeners = new Set<() => void>();
+  private hasConnected = false;
   private current: ConnectionStatus = 'idle';
   private retry: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
@@ -37,7 +39,10 @@ export class CasinoConnection {
       // The server drops the socket of a login it no longer accepts; there is no point in retrying that for a minute.
       void this.checkSession();
     });
-    hub.onreconnected(() => this.set('connected'));
+    hub.onreconnected(() => {
+      this.set('connected');
+      this.reconnectedListeners.forEach(listener => listener());
+    });
     hub.onclose(() => {
       if (!this.stopped)
         void this.retryUnlessSessionLost();
@@ -62,6 +67,16 @@ export class CasinoConnection {
   on<A extends unknown[]>(method: string, handler: (...args: A) => void): () => void {
     this.hub.on(method, handler);
     return () => this.hub.off(method, handler);
+  }
+
+  /**
+   * Calls `listener` each time the connection comes back after it was lost: the library reconnected, or the page started it
+   * again once the automatic reconnect gave up (the server restarted, say). The first connect is not one. Whatever the
+   * server keeps per connection, such as who watches a table, is gone by then.
+   */
+  onReconnected(listener: () => void): () => void {
+    this.reconnectedListeners.add(listener);
+    return () => this.reconnectedListeners.delete(listener);
   }
 
   onSessionLost(listener: () => void): () => void {
@@ -91,6 +106,10 @@ export class CasinoConnection {
     try {
       await this.hub.start();
       this.set('connected');
+      const again = this.hasConnected;
+      this.hasConnected = true;
+      if (again)
+        this.reconnectedListeners.forEach(listener => listener());
     }
     catch {
       // The first connect is not covered by the automatic reconnect, so it is retried here.
@@ -100,6 +119,8 @@ export class CasinoConnection {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    // A deliberate stop ends the connection's life: the next start is a first connect again.
+    this.hasConnected = false;
     clearTimeout(this.retry);
     if (this.hub.state !== HubConnectionState.Disconnected)
       await this.hub.stop();

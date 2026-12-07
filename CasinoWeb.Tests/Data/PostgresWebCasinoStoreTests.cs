@@ -420,19 +420,4 @@ public class PostgresWebCasinoStoreTests(WebCasinoDatabaseFixture db) : IClassFi
         Assert.Contains(kept, games);
         Assert.DoesNotContain(deleted, games);
     }
-
-    [Fact]
-    public async Task DeletingTheSavedGames_EmptiesTheGamesTable()
-    {
-        await ExecuteAsync(
-            $"INSERT INTO {PostgresWebCasinoStore.GamesTable} (Game, State, UpdatedAt) VALUES ('poker:1', @state, now())",
-            ("state", new byte[] { 1, 2, 3 }));
-
-        await Store.DeleteAllGamesAsync();
-
-        await using var connection = new NpgsqlConnection(db.ConnectionString);
-        await connection.OpenAsync();
-        await using var count = new NpgsqlCommand($"SELECT COUNT(*) FROM {PostgresWebCasinoStore.GamesTable}", connection);
-        Assert.Equal(0L, await count.ExecuteScalarAsync());
-    }
 }

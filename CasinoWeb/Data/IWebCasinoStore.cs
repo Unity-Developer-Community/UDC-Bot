@@ -19,6 +19,15 @@ public static class GameKeys
 {
     /// <summary>One row per table; the hand inside it is identified by its hand number.</summary>
     public static string Poker(int tableId) => $"poker:{tableId}";
+
+    /// <summary>The table id of a <see cref="Poker"/> key; <c>false</c> for any other key.</summary>
+    public static bool TryParsePoker(string game, out int tableId)
+    {
+        tableId = 0;
+        return game.StartsWith("poker:", StringComparison.Ordinal)
+            && int.TryParse(game.AsSpan("poker:".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out tableId)
+            && Poker(tableId) == game;
+    }
 }
 
 /// <summary>A saved game as the database holds it: <see cref="State"/> is protected, see <c>GameSaves</c>.</summary>
@@ -81,9 +90,6 @@ public interface IWebCasinoStore
     Task DeleteGameAsync(string game);
 
     Task<IReadOnlyList<SavedGame>> GetGamesAsync();
-
-    /// <summary>Deletes every saved game.</summary>
-    Task DeleteAllGamesAsync();
 }
 
 /// <summary>What a settlement paid.</summary>

@@ -8,7 +8,8 @@ function setup(invoke: HubCaller['invoke'] = vi.fn(async () => Promise.resolve(u
   const stop = vi.fn();
   const on = vi.fn(() => stop);
   const reportSessionLost = vi.fn();
-  return { api: new CasinoApi({ invoke, on, reportSessionLost }), invoke, on, reportSessionLost, stop };
+  const onReconnected = vi.fn(() => stop);
+  return { api: new CasinoApi({ invoke, on, onReconnected, reportSessionLost }), invoke, on, onReconnected, reportSessionLost, stop };
 }
 
 describe('casino API poker calls', () => {
@@ -48,6 +49,16 @@ describe('casino API poker calls', () => {
     expect(on).toHaveBeenCalledWith('TablesChanged', handler);
     expect(on).toHaveBeenCalledWith('TableUpdated', handler);
     stopTables();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('listens to the connection coming back and returns the way to stop', () => {
+    const { api, onReconnected, stop } = setup();
+    const handler = vi.fn();
+
+    api.onReconnected(handler)();
+
+    expect(onReconnected).toHaveBeenCalledWith(handler);
     expect(stop).toHaveBeenCalledTimes(1);
   });
 

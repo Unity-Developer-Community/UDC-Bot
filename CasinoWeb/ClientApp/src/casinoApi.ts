@@ -17,6 +17,8 @@ export interface HubCaller {
   invoke: <T>(method: string, ...args: unknown[]) => Promise<T>;
   /** Listens to a message the server pushes; returns the function that stops listening. */
   on: <A extends unknown[]>(method: string, handler: (...args: A) => void) => () => void;
+  /** Calls the handler each time the connection comes back after it was lost; returns the function that stops listening. */
+  onReconnected: (handler: () => void) => () => void;
   reportSessionLost: () => void;
 }
 
@@ -43,6 +45,11 @@ export class CasinoApi {
 
   async getState(): Promise<HubState> {
     return this.call('GetState');
+  }
+
+  /** Calls `handler` each time the connection comes back after it was lost: what the server kept per connection is gone then. */
+  onReconnected(handler: () => void): () => void {
+    return this.hub.onReconnected(handler);
   }
 
   /** Calls `handler` with the lobby rows each time a table opens, fills or closes. */

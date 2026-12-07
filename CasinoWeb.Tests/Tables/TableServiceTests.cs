@@ -648,13 +648,13 @@ public sealed class TableServiceTests
     }
 
     [Fact]
-    public async Task A_stop_gives_back_and_deletes_every_bet_in_play()
+    public async Task A_stop_keeps_every_bet_in_play_for_the_restore()
     {
         await StartHeadsUpHandAsync();
 
-        await _tables.ReleaseAllAsync();
+        await _tables.StopAsync();
 
-        Assert.Empty(_store.Stakes);
+        Assert.Equal(2, _store.Stakes.Count);
     }
 
     [Fact]
@@ -716,36 +716,64 @@ public sealed class TableServiceTests
 
     #endregion
 
-    #region Stopping (AC11)
+    #region Stopping (AC8)
 
     [Fact]
-    public async Task A_graceful_stop_gives_back_every_token_of_an_unfinished_hand_and_closes_the_tables()
+    public async Task A_graceful_stop_keeps_the_tables_the_hand_and_every_token_where_they_are()
     {
         await StartHeadsUpHandAsync();
         Assert.Equal((Start - 5, Start - 10), (BalanceOf(Ann), BalanceOf(Bob)));
+        var before = Casino.Show(await ViewOf(Ann));
 
-        await _tables.ReleaseAllAsync();
+        await _tables.StopAsync();
 
-        Assert.Equal((Start, Start), (BalanceOf(Ann), BalanceOf(Bob)));
-        Assert.Empty(_tables.List());
+        Assert.Equal((Start - 5, Start - 10), (BalanceOf(Ann), BalanceOf(Bob)));
         Assert.Empty(GameTransactions);
-        Assert.Null(await _tables.GetSeatedViewAsync(Ann));
-        Assert.Contains(_logging.Lines, l => l.Message.Contains("took 5 tokens from user 1, table 1, hand 1"));
-        Assert.Contains(_logging.Lines, l => l.Message.Contains("gave back 5 tokens to user 1, table 1, hand 1"));
-        Assert.Contains(_logging.Lines, l => l.Message.Contains("gave back 10 tokens to user 2, table 1, hand 1"));
-        Assert.Null(_notifier.Updates.Last().Views[Ann]);
-
-        Assert.Equal(TableStatus.Closed, (await _tables.CreateAsync(Cid, "Cid", BigBlind)).Status);
+        Assert.Equal(1, Assert.Single(_tables.List()).Id);
+        Assert.Equal(before, Casino.Show(await ViewOf(Ann)));
+        Assert.DoesNotContain(_logging.Lines, l => l.Message.Contains("gave back"));
+        Assert.True(_store.Games.ContainsKey("poker:1"));
     }
 
     [Fact]
-    public async Task A_stop_between_hands_gives_back_nothing_twice()
+    public async Task Once_stopping_every_change_is_refused_with_the_closed_answer()
+    {
+        await StartHeadsUpHandAsync();
+        _host.AllowAiSeats = true;
+
+        await _tables.StopAsync();
+
+        Assert.Equal(TableStatus.Closed, (await _tables.CreateAsync(Cid, "Cid", BigBlind)).Status);
+        Assert.Equal(TableStatus.Closed, (await _tables.SitAsync(Cid, "Cid", 1, null)).Status);
+        Assert.Equal(TableStatus.Closed, (await _tables.ActAsync(Ann, "call")).Status);
+        Assert.Equal(TableStatus.Closed, (await _tables.LeaveAsync(Bob)).Status);
+        Assert.Equal(TableStatus.Closed, (await _tables.AddAiAsync(Ann)).Status);
+        Assert.Equal(TableStatus.Closed, (await _tables.RemoveAiAsync(Ann)).Status);
+        Assert.Equal(Start - 5, BalanceOf(Ann));
+    }
+
+    [Fact]
+    public async Task A_stop_lets_the_call_under_way_finish_and_saves_its_result()
+    {
+        await StartHeadsUpHandAsync();
+        var act = _tables.ActAsync(Ann, "call");
+        var stop = _tables.StopAsync();
+
+        await Task.WhenAll(act, stop);
+
+        // Whichever came first, the saved hand holds exactly what was taken from the balances.
+        Assert.True(_store.Games.ContainsKey("poker:1"));
+        Assert.Equal(Start - _store.Stakes.Single(s => s.UserId == "1").Amount, BalanceOf(Ann));
+    }
+
+    [Fact]
+    public async Task A_stop_between_hands_pays_and_gives_back_nothing_more()
     {
         await StartHeadsUpHandAsync();
         await _tables.ActAsync(Ann, "fold");
         var after = (BalanceOf(Ann), BalanceOf(Bob));
 
-        await _tables.ReleaseAllAsync();
+        await _tables.StopAsync();
 
         Assert.Equal(after, (BalanceOf(Ann), BalanceOf(Bob)));
         Assert.DoesNotContain(_logging.Lines, l => l.Message.Contains("gave back"));
@@ -895,6 +923,7 @@ public sealed class TableServiceTests
         public bool Forfeit(int seat) => inner.Forfeit(seat);
         public void LimitStake(int seat, long tokensLeft) => inner.LimitStake(seat, tokensLeft);
         public GameSnapshot Snapshot() => inner.Snapshot();
+        public void Restore(GameSnapshot snapshot) => inner.Restore(snapshot);
         public HandView? View(int? viewerSeat) => inner.View(viewerSeat);
     }
 

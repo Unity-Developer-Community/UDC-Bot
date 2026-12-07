@@ -23,6 +23,7 @@ export interface PokerStage {
 /** The hub calls and pushes the controller uses; `CasinoApi` provides them. */
 export interface PokerApi {
   getState: () => Promise<HubState>;
+  onReconnected: (handler: () => void) => () => void;
   onTablesChanged: (handler: (tables: TableSummary[]) => void) => () => void;
   onTableUpdated: (handler: (update: TableUpdate) => void) => () => void;
   pokerAct: (action: PokerActionKind, amount: number) => Promise<TableCall>;
@@ -414,6 +415,7 @@ export class PokerGame {
     this.unsubscribe = [
       this.api.onTablesChanged(tables => this.patch({ tables })),
       this.api.onTableUpdated(update => this.onUpdate(update)),
+      this.api.onReconnected(() => void this.resume()),
     ];
   }
 
@@ -431,6 +433,40 @@ export class PokerGame {
       return;
     this.pushes++;
     void this.backToList('You are no longer at that table: it closed, or you were stood up after missed turns.');
+  }
+
+  /**
+   * The connection came back. The server forgot who was watching, so a watcher asks for the table again; a seated player's
+   * view is pushed by the server when their seat comes back, so they only check that the seat still exists (the table may
+   * have been dropped at a restart, or the grace may have ended while the page was away). On the list, the pushes that were
+   * missed are asked for.
+   */
+  private async resume(): Promise<void> {
+    const { busy, phase, view } = this.current;
+    if (phase === 'list') {
+      await this.refreshTables();
+      return;
+    }
+    if (busy || phase !== 'table' || !view)
+      return;
+    const pushesBefore = this.pushes;
+    try {
+      if (view.mySeat !== null) {
+        const { poker } = await this.api.getState();
+        // A push that came in the meantime is newer than this answer, and shows the seat is there.
+        if (this.pushes === pushesBefore && poker.table?.id !== view.id)
+          await this.backToList(statusText('noSuchTable', null));
+        return;
+      }
+      const answer = await this.api.tableWatch(view.id);
+      if (answer.status !== 'ok' || !answer.view)
+        await this.backToList(statusText(answer.status, answer.refusal));
+      else if (this.pushes === pushesBefore)
+        this.setView(answer.view);
+    }
+    catch (error) {
+      this.fail(error);
+    }
   }
 
   private patch(changes: Partial<PokerViewState>): void {

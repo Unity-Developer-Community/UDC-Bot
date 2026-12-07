@@ -33,6 +33,7 @@ public sealed class Table(
     private DateTimeOffset? _turnDeadline;
     private DateTimeOffset? _nextHandAt;
     private volatile bool _closed;
+    private volatile bool _stopping;
     private volatile bool _rowDeleted;
     private bool _saveFailing;
     private volatile TableSummary _summary = new(id, stakes, 0, game.MaxSeats, false);
@@ -52,6 +53,11 @@ public sealed class Table(
 
     public Task<TableResult> SitAsync(ulong userId, string name, int? seatNumber) => RunAsync(async () =>
     {
+        if (_stopping)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (Closed)
         {
             return new TableResult(TableStatus.NoSuchTable);
@@ -100,6 +106,11 @@ public sealed class Table(
     /// <summary>The player leaves; a hand they are in folds for them and what they put in stays in the pot.</summary>
     public Task<TableResult> LeaveAsync(ulong userId) => RunAsync(async () =>
     {
+        if (_stopping)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (SeatOf(userId) is not { } seat)
         {
             return new TableResult(TableStatus.NotSeated);
@@ -113,6 +124,11 @@ public sealed class Table(
 
     public Task<TableResult> AddAiAsync(ulong userId) => RunAsync(async () =>
     {
+        if (_stopping)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (Closed)
         {
             return new TableResult(TableStatus.NoSuchTable);
@@ -132,6 +148,11 @@ public sealed class Table(
 
     public Task<TableResult> RemoveAiAsync(ulong userId) => RunAsync(async () =>
     {
+        if (_stopping)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (Closed || _seats.LastOrDefault(s => s is { IsAi: true }) is not { } seat)
         {
             return new TableResult(TableStatus.NoAiSeat);
@@ -146,12 +167,20 @@ public sealed class Table(
     /// <summary>A user's connections all dropped (<paramref name="away"/>) or one came back.</summary>
     public Task SetAwayAsync(ulong userId, bool away) => RunAsync(async () =>
     {
-        if (SeatOf(userId) is not { } seat || (seat.AwayAt is not null) == away)
+        if (_stopping || SeatOf(userId) is not { } seat || (seat.AwayAt is not null) == away)
         {
             return;
         }
 
-        seat.AwayAt = away ? time.GetUtcNow() : null;
+        var now = time.GetUtcNow();
+        seat.AwayAt = away ? now : null;
+        // A restored table waits without a turn clock for the player whose turn it is: it starts when they are back.
+        if (!away && _turnDeadline is null && game.IsRunning && game.SeatToAct == seat.Number)
+        {
+            _turnSeat = seat.Number;
+            _turnDeadline = now + TableRules.TurnTime;
+        }
+
         await PushAsync();
     });
 
@@ -180,6 +209,11 @@ public sealed class Table(
 
     public Task<TableResult> ActAsync(ulong userId, TableAction action) => RunAsync(async () =>
     {
+        if (_stopping)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (SeatOf(userId) is not { } seat)
         {
             return new TableResult(TableStatus.NotSeated);
@@ -251,7 +285,7 @@ public sealed class Table(
     /// <param name="casinoOpen">False while the casino is closed: nothing new is dealt.</param>
     public Task TickAsync(bool casinoOpen) => RunAsync(async () =>
     {
-        if (Closed)
+        if (Closed || _stopping)
         {
             return;
         }
@@ -504,53 +538,176 @@ public sealed class Table(
 
     #endregion
 
-    /// <summary>The server is stopping: tokens committed to an unfinished hand go back and the table closes.</summary>
+    /// <summary>
+    /// The server is stopping: the table refuses every further change once the ones under way have finished, and saves itself
+    /// once more. Nothing is given back and the table is not closed: its hand and the bets in play are what the next start restores.
+    /// </summary>
     public Task StopAsync() => RunAsync(async () =>
     {
-        if (_hand is { Settled: false } hand && game.IsRunning)
+        _stopping = true;
+        if (!await PersistAsync())
         {
-            hand.Settled = true;
-            foreach (var participant in hand.Participants.Values)
-            {
-                if (participant.UserId is { } userId && participant.Reserved > 0)
-                {
-                    await ledger.GiveBackAsync(userId, participant.Reserved, id, hand.Number);
-                }
-            }
+            await logging.LogChannelAndFile(
+                $"{Log}: ERROR table {id} could not be saved at the stop: the next start restores its last saved state and reconciles it with the bets in play.", ExtendedLogSeverity.Error);
         }
-        else if (IsUnsettled && _hand is { } unpaid)
-        {
-            await LogOwedAsync(unpaid);
-            unpaid.Settled = true;
-        }
-
-        if (!Closed)
-        {
-            Close();
-        }
-
-        await SaveAndPushAsync();
     });
 
+    #region Restoring
+
+    /// <summary>A running hand saved longer ago than this is cancelled at the restore: its players have long gone.</summary>
+    internal static readonly TimeSpan MaxHandAge = TimeSpan.FromMinutes(10);
+
+    /// <summary>What a restored table holds: who sits there, and the bets in play that its unpaid hand still needs.</summary>
+    /// <param name="Members">The seated users, who all start away.</param>
+    /// <param name="Held">The bets of the hand being played or waiting to be paid, as (game key, user): the start-up give-back leaves them.</param>
+    internal sealed record Restoration(IReadOnlyList<ulong> Members, IReadOnlyList<(string Game, string UserId)> Held);
+
     /// <summary>
-    /// The table closes with a finished hand nobody was paid for (its save kept failing). The bets stay in play and the next start
-    /// gives each one back, so the winnings are logged for an admin: credit only what they owe above that.
+    /// Puts a saved table back, on a table just built with the same id and stakes. Throws, with nothing changed and no token moved,
+    /// when the snapshot is inconsistent or its hand cannot be replayed. Then it reconciles the running hand with the bets in
+    /// play, pays a finished hand nobody was paid for, and saves the result. Every human seat starts away, counted from now.
     /// </summary>
-    private async Task LogOwedAsync(ActiveHand hand)
+    /// <param name="savedAt">When the snapshot was written.</param>
+    /// <param name="betsInPlay">Every bet in play, read at the start.</param>
+    internal Task<Restoration> RestoreAsync(TableSnapshot saved, DateTimeOffset savedAt, IReadOnlyList<Stake> betsInPlay) => RunAsync(async () =>
     {
-        var winnings = game.Winnings;
-        foreach (var participant in hand.Participants.Values)
+        CheckSaved(saved);
+        game.Restore(saved.Game);
+        CheckGame(saved);
+
+        var now = time.GetUtcNow();
+        foreach (var seat in saved.Seats)
         {
-            if (participant.UserId is { } userId && participant.Reserved > 0)
+            _seats[seat.Number] = new TableSeat(seat.Number, seat.UserId, seat.Name)
             {
-                var owed = winnings?.GetValueOrDefault(participant.Seat) ?? 0;
-                await logging.LogChannelAndFile(
-                    $"{Log}: ERROR {Where(hand.Number)}: the finished hand was never saved, so it was not paid: user {userId} is owed {owed} tokens and staked {participant.Reserved}. " +
-                    $"The bet stays in play and the next start gives back {participant.Reserved} tokens: credit {Math.Max(0, owed - participant.Reserved)} more with /admin casino tokens-add (owed minus what comes back).",
-                    ExtendedLogSeverity.Error);
+                AwayAt = seat.UserId is null ? null : now,
+                MissedTurns = seat.MissedTurns,
+                StandUpAfterHand = seat.StandUpAfterHand,
+            };
+        }
+
+        _handNumber = saved.HandNumber;
+        _aiCount = saved.AiCount;
+        if (saved.Hand is { } hand)
+        {
+            _hand = new ActiveHand(hand.Number) { Settled = hand.Settled };
+            foreach (var participant in hand.Participants)
+            {
+                _hand.Participants[participant.Seat] = new Participant(participant.Seat, participant.UserId) { Reserved = participant.Reserved };
             }
         }
+
+        // No deadline runs for the turn in progress: it starts when its player is back (see SetAwayAsync).
+        _turnSeat = game.SeatToAct;
+        _turnDeadline = null;
+        if (game.IsRunning)
+        {
+            await ReconcileAsync(now - savedAt, betsInPlay);
+        }
+
+        // The next deal waits for the players to be back.
+        _nextHandAt = game.IsRunning ? null : now + TableRules.BetweenHands;
+
+        // Pays a finished hand nobody was paid for, and closes a table no human is left at.
+        await AfterChangeAsync(resetClock: false);
+        await PersistAsync();
+        RefreshSummary();
+        await logging.LogChannelAndFile(
+            $"{Log}: restored table {id}: {_seats.Count(s => s?.UserId is not null)} players, {_seats.Count(s => s is { IsAi: true })} AI seats, " +
+            $"hand {_hand?.Number ?? 0} {(game.IsRunning ? "running" : IsUnsettled ? "finished, not paid" : "over")}{(Closed ? ", the table closed" : string.Empty)}");
+
+        var members = _seats.Where(s => s?.UserId is not null).Select(s => s!.UserId!.Value).ToList();
+        var held = _hand is { Settled: false } open
+            ? open.Participants.Values.Where(p => p.UserId is not null).Select(p => (StakeKeys.Poker(id, open.Number), p.UserId!.Value.ToString())).ToList()
+            : [];
+        return new Restoration(members, held);
+    });
+
+    private void CheckSaved(TableSnapshot saved)
+    {
+        if (saved.Id != id || saved.Stakes != stakes)
+        {
+            throw new InvalidOperationException($"The saved table is {saved.Id} with blinds {saved.Stakes}, not table {id} with {stakes}");
+        }
+
+        if (saved.Seats.Any(s => s.Number < 0 || s.Number >= _seats.Length) || saved.Seats.Select(s => s.Number).Distinct().Count() != saved.Seats.Count)
+        {
+            throw new InvalidOperationException("The saved seats are outside the table or share a number");
+        }
+
+        var users = saved.Seats.Where(s => s.UserId is not null).Select(s => s.UserId).ToList();
+        if (users.Distinct().Count() != users.Count)
+        {
+            throw new InvalidOperationException("The saved table seats a user twice");
+        }
+
+        if (saved.Hand is { } hand
+            && (hand.Number < 1 || hand.Number > saved.HandNumber
+                || hand.Participants.Any(p => p.Seat < 0 || p.Seat >= _seats.Length || p.Reserved < 0)
+                || hand.Participants.Select(p => p.Seat).Distinct().Count() != hand.Participants.Count))
+        {
+            throw new InvalidOperationException("The saved hand does not fit the table");
+        }
     }
+
+    /// <summary>The replayed game and the table's own part of the snapshot must tell the same story.</summary>
+    private void CheckGame(TableSnapshot saved)
+    {
+        var finished = saved.Hand?.Finished ?? true;
+        if (finished == game.IsRunning)
+        {
+            throw new InvalidOperationException($"The saved hand says {(finished ? "finished" : "running")}, the replayed one is {(game.IsRunning ? "running" : "over")}");
+        }
+
+        if (game.IsRunning && !saved.Hand!.Participants.Any(p => p.Seat == game.SeatToAct))
+        {
+            throw new InvalidOperationException("The player to act is not among the saved participants");
+        }
+    }
+
+    /// <summary>
+    /// A saved running hand against the bets in play. The money moves first and the save follows, so a bet above what the hand
+    /// holds is an action the save never recorded (given back), and a bet below it means the money has moved on without the
+    /// game: the hand is cancelled and what is left of its bets given back. So is a hand saved too long ago.
+    /// </summary>
+    private async Task ReconcileAsync(TimeSpan age, IReadOnlyList<Stake> betsInPlay)
+    {
+        var hand = _hand!;
+        var key = StakeKeys.Poker(id, hand.Number);
+        long InPlay(ulong user) => betsInPlay.FirstOrDefault(s => s.Game == key && s.UserId == user.ToString())?.Amount ?? 0;
+        var humans = hand.Participants.Values.Where(p => p.UserId is not null).ToList();
+
+        string? reason = null;
+        if (age > MaxHandAge)
+        {
+            reason = $"it was saved {(int)age.TotalMinutes} minutes ago, more than {(int)MaxHandAge.TotalMinutes}";
+        }
+        else if (humans.FirstOrDefault(p => InPlay(p.UserId!.Value) < p.Reserved) is { } missing)
+        {
+            reason = $"user {missing.UserId} has {InPlay(missing.UserId!.Value)} tokens in play, the saved hand holds {missing.Reserved}";
+        }
+
+        if (reason is not null)
+        {
+            foreach (var participant in humans.Where(p => InPlay(p.UserId!.Value) > 0))
+            {
+                await ledger.GiveBackAsync(participant.UserId!.Value, InPlay(participant.UserId.Value), id, hand.Number);
+            }
+
+            game.Cancel();
+            _hand = null;
+            _turnSeat = null;
+            await logging.LogChannelAndFile($"{Log}: {Where(hand.Number)} cancelled at the restore: {reason}. The bets in play were given back.", ExtendedLogSeverity.Warning);
+            return;
+        }
+
+        foreach (var participant in humans.Where(p => InPlay(p.UserId!.Value) > p.Reserved))
+        {
+            await ledger.GiveBackAsync(participant.UserId!.Value, InPlay(participant.UserId.Value) - participant.Reserved, id, hand.Number);
+        }
+    }
+
+    #endregion
 
     #region Helpers
 
@@ -678,9 +835,11 @@ public sealed class Table(
         await PushAsync();
     }
 
+    private void RefreshSummary() => _summary = new TableSummary(id, stakes, _seats.Count(s => s is not null), game.MaxSeats, game.IsRunning);
+
     private async Task PushAsync()
     {
-        _summary = new TableSummary(id, stakes, _seats.Count(s => s is not null), game.MaxSeats, game.IsRunning);
+        RefreshSummary();
 
         var views = new Dictionary<ulong, TableView?>();
         foreach (var userId in _removed)

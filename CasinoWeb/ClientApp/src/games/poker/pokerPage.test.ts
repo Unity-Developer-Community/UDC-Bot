@@ -10,6 +10,7 @@ function setup(overrides: Partial<PokerApi> = {}, now = () => 1_000) {
   const handlers: { update: (u: TableUpdate) => void } = { update: () => {} };
   const api: PokerApi = {
     getState: vi.fn(async () => Promise.resolve(hubState({ poker: { allowAiSeats: true, stakes: [STAKES, { ...STAKES, bigBlind: 10, smallBlind: 5 }], table: null } }))),
+    onReconnected: () => () => {},
     onTablesChanged: () => () => {},
     onTableUpdated: (handler) => {
       handlers.update = handler;

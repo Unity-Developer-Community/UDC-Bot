@@ -69,7 +69,7 @@ public sealed class TableService(
             }
 
             var id = ++_nextId;
-            table = new Table(id, stakes, newGame(stakes), ledger, saves, time, notifier, logging, user => _seatOf.TryRemove(new KeyValuePair<ulong, int>(user, id)));
+            table = NewTable(id, stakes);
             _tables[id] = table;
             _seatOf[userId] = id;
         }
@@ -90,6 +90,9 @@ public sealed class TableService(
         await PublishListAsync();
         return result;
     }
+
+    private Table NewTable(int id, TableStakes stakes) =>
+        new(id, stakes, newGame(stakes), ledger, saves, time, notifier, logging, user => _seatOf.TryRemove(new KeyValuePair<ulong, int>(user, id)));
 
     public async Task<TableResult> SitAsync(ulong userId, string name, int tableId, int? seat)
     {
@@ -125,6 +128,11 @@ public sealed class TableService(
 
     public async Task<TableResult> LeaveAsync(ulong userId)
     {
+        if (_stopped)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (SeatedTable(userId) is not { } table)
         {
             return new TableResult(TableStatus.NotSeated);
@@ -137,6 +145,11 @@ public sealed class TableService(
 
     public async Task<TableResult> ActAsync(ulong userId, string kind, long amount = 0)
     {
+        if (_stopped)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (SeatedTable(userId) is not { } table)
         {
             return new TableResult(TableStatus.NotSeated);
@@ -149,6 +162,11 @@ public sealed class TableService(
 
     public async Task<TableResult> AddAiAsync(ulong userId)
     {
+        if (_stopped)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (!AllowAiSeats)
         {
             return new TableResult(TableStatus.AiNotAllowed);
@@ -166,6 +184,11 @@ public sealed class TableService(
 
     public async Task<TableResult> RemoveAiAsync(ulong userId)
     {
+        if (_stopped)
+        {
+            return new TableResult(TableStatus.Closed);
+        }
+
         if (!AllowAiSeats)
         {
             return new TableResult(TableStatus.AiNotAllowed);
@@ -246,7 +269,63 @@ public sealed class TableService(
 
     #endregion
 
-    #region Time and stopping
+    #region Time, stopping and restoring
+
+    /// <summary>
+    /// Keeps <paramref name="tableId"/> from being given to a new table. The start-up restore calls it for every saved table, the
+    /// ones it cannot restore included, since a bet of theirs may still be in play under that id.
+    /// </summary>
+    internal void ReserveId(int tableId)
+    {
+        lock (_registry)
+        {
+            _nextId = Math.Max(_nextId, tableId);
+        }
+    }
+
+    /// <summary>
+    /// Puts a saved table back before the casino takes requests: it counts towards the table limit, its members hold their seats
+    /// and their seats start away (see <see cref="Table.RestoreAsync"/>). A table that is over once its hand is paid closes
+    /// instead. Throws, with no token moved, when the snapshot cannot be used.
+    /// </summary>
+    /// <param name="betsInPlay">Every bet in play, read at the start.</param>
+    /// <returns>Whether the table is open again, and the bets in play it still needs, as (game key, user): the give-back of bets nobody holds leaves them.</returns>
+    internal async Task<(bool Open, IReadOnlyList<(string Game, string UserId)> Held)> RestoreAsync(TableSnapshot saved, DateTimeOffset savedAt, IReadOnlyList<Stake> betsInPlay)
+    {
+        ReserveId(saved.Id);
+        if (_tables.ContainsKey(saved.Id))
+        {
+            throw new InvalidOperationException($"Table {saved.Id} is already open");
+        }
+
+        foreach (var member in saved.Seats.Select(s => s.UserId).OfType<ulong>())
+        {
+            if (_seatOf.TryGetValue(member, out var other))
+            {
+                throw new InvalidOperationException($"User {member} already sits at table {other}");
+            }
+        }
+
+        var table = NewTable(saved.Id, saved.Stakes);
+        var restored = await table.RestoreAsync(saved, savedAt, betsInPlay);
+        if (table.Closed)
+        {
+            return (false, []);
+        }
+
+        lock (_registry)
+        {
+            _tables[saved.Id] = table;
+            foreach (var member in restored.Members)
+            {
+                _seatOf[member] = saved.Id;
+            }
+
+            _listDirty = true;
+        }
+
+        return (true, restored.Held);
+    }
 
     /// <summary>Moves every table's clocks. Called every second by <see cref="TablesSweeper"/>.</summary>
     public async Task TickAsync()
@@ -276,8 +355,11 @@ public sealed class TableService(
         }
     }
 
-    /// <summary>Refuses new tables and seats, gives back the tokens committed to every unfinished hand and closes the tables. Called once, when the server stops.</summary>
-    public async Task ReleaseAllAsync()
+    /// <summary>
+    /// Refuses every further change, lets the ones under way finish and saves each table once more. Nothing is given back and no
+    /// table closes: the hands and the bets in play are what the next start restores. Called once, when the server stops.
+    /// </summary>
+    public async Task StopAsync()
     {
         _stopped = true;
         foreach (var table in _tables.Values.OrderBy(t => t.Id))
@@ -288,10 +370,13 @@ public sealed class TableService(
             }
             catch (Exception ex)
             {
-                await logging.LogChannelAndFile($"WebPoker: ERROR closing table {table.Id}: {ex}", ExtendedLogSeverity.Error);
+                await logging.LogChannelAndFile($"WebPoker: ERROR stopping table {table.Id}: {ex}", ExtendedLogSeverity.Error);
             }
+        }
 
-            await AfterAsync(table);
+        foreach (var table in _undeleted.Values.OrderBy(t => t.Id))
+        {
+            await table.RetryDeleteAsync();
         }
     }
 

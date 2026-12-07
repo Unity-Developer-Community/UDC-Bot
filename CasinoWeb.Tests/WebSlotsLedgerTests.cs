@@ -216,6 +216,5 @@ public sealed class WebSlotsLedgerTests
         public Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt) => inner.SaveGameAsync(game, state, updatedAt);
         public Task DeleteGameAsync(string game) => inner.DeleteGameAsync(game);
         public Task<IReadOnlyList<SavedGame>> GetGamesAsync() => inner.GetGamesAsync();
-        public Task DeleteAllGamesAsync() => inner.DeleteAllGamesAsync();
     }
 }

@@ -318,34 +318,46 @@ public sealed class TableSavesTests
     }
 
     [Fact]
-    public async Task A_stop_with_an_unpaid_finished_hand_logs_what_each_player_is_owed_and_keeps_their_bets_in_play()
+    public async Task A_stop_with_an_unpaid_finished_hand_keeps_its_bets_in_play_and_its_finished_save()
     {
         await StartHeadsUpHandAsync();
         _store.FailSaves = true;
         Assert.True((await _tables.ActAsync(Ann, "fold")).Ok);
+        _store.FailSaves = false;
 
-        await _tables.ReleaseAllAsync();
+        await _tables.StopAsync();
 
-        // Bob won 15 with 10 staked: the bet comes back at the next start, so only 5 more are to be credited.
-        Assert.Contains(_logging.Lines, l => l.Severity == ExtendedLogSeverity.Error
-            && l.Message.Contains("table 1, hand 1") && l.Message.Contains("user 2 is owed 15 tokens and staked 10") && l.Message.Contains("credit 5 more"));
-        Assert.Contains(_logging.Lines, l => l.Message.Contains("user 1 is owed 0 tokens and staked 5") && l.Message.Contains("credit 0 more"));
+        // The stop's own save wrote the finished hand, nobody was paid, and the next start pays it.
+        Assert.True(Saved().Hand is { Finished: true, Settled: false });
         Assert.Equal(2, _store.Stakes.Count);
         Assert.Empty(GameTransactions);
-        Assert.Empty(_tables.List());
+        Assert.Equal(1, Assert.Single(_tables.List()).Id);
     }
 
     [Fact]
-    public async Task A_graceful_stop_gives_back_the_running_hand_and_removes_the_row()
+    public async Task A_stop_that_cannot_save_says_so_and_keeps_the_last_saved_state()
+    {
+        await StartHeadsUpHandAsync();
+        _store.FailSaves = true;
+
+        await _tables.StopAsync();
+
+        Assert.Contains(_logging.Lines, l => l.Severity == ExtendedLogSeverity.Error && l.Message.Contains("table 1 could not be saved at the stop"));
+        Assert.True(_store.Games.ContainsKey(Key));
+        Assert.Equal(2, _store.Stakes.Count);
+    }
+
+    [Fact]
+    public async Task A_graceful_stop_keeps_the_running_hand_and_its_row()
     {
         await StartHeadsUpHandAsync();
         Assert.True(_store.Games.ContainsKey(Key));
 
-        await _tables.ReleaseAllAsync();
+        await _tables.StopAsync();
 
-        Assert.Empty(_store.Games);
-        Assert.Empty(_store.Stakes);
-        Assert.Equal((1000, 1000), (BalanceOf(Ann), BalanceOf(Bob)));
+        Assert.True(Saved().Hand is { Finished: false });
+        Assert.Equal(2, _store.Stakes.Count);
+        Assert.Equal((995, 990), (BalanceOf(Ann), BalanceOf(Bob)));
     }
 
     [Fact]

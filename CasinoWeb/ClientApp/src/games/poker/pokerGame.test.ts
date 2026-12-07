@@ -10,10 +10,14 @@ import { PokerGame, resultLines, secondsLeft, whoseTurn } from '@/games/poker/po
 const summary: TableSummary = { handRunning: false, id: 7, maxSeats: 6, seatsTaken: 1, stakes: STAKES };
 
 function setup(overrides: Partial<PokerApi> = {}, now = () => 1_000) {
-  const handlers: { tables: (t: TableSummary[]) => void; update: (u: TableUpdate) => void } = { tables: () => {}, update: () => {} };
+  const handlers: { reconnected: () => void; tables: (t: TableSummary[]) => void; update: (u: TableUpdate) => void } = { reconnected: () => {}, tables: () => {}, update: () => {} };
   const unsubscribed = vi.fn();
   const api: PokerApi = {
     getState: vi.fn(async () => Promise.resolve(hubState())),
+    onReconnected: (handler) => {
+      handlers.reconnected = handler;
+      return unsubscribed;
+    },
     onTablesChanged: (handler) => {
       handlers.tables = handler;
       return unsubscribed;
@@ -126,6 +130,120 @@ describe('poker controller', () => {
 
     expect(api.tableSit).toHaveBeenCalledWith(7, 3);
     expect(game.state.view?.mySeat).toBe(0);
+  });
+
+  it('asks for the watched table again when the connection comes back', async () => {
+    const { api, game, handlers, stage } = setup();
+    await game.load();
+    await game.watch(7);
+    vi.mocked(api.tableWatch).mockClear();
+    vi.mocked(api.tableWatch).mockResolvedValueOnce(ok(view({ mySeat: null, turnSeat: 1, turnSecondsLeft: 30 })));
+
+    handlers.reconnected();
+    await vi.waitFor(() => expect(api.tableWatch).toHaveBeenCalledWith(7));
+    await vi.waitFor(() => expect(game.state.view?.turnSeat).toBe(1));
+
+    expect(game.state.phase).toBe('table');
+    expect(game.state.view?.mySeat).toBeNull();
+    expect(stage.show).toHaveBeenLastCalledWith(expect.objectContaining({ id: 7, turnSeat: 1 }));
+  });
+
+  it('goes back to the list when the watched table is gone after a restart', async () => {
+    const { api, game, handlers } = setup();
+    await game.load();
+    await game.watch(7);
+    vi.mocked(api.tableWatch).mockResolvedValueOnce({ refusal: null, status: 'noSuchTable', view: null });
+
+    handlers.reconnected();
+    await vi.waitFor(() => expect(game.state.phase).toBe('list'));
+
+    expect(game.state.view).toBeNull();
+    expect(game.state.message).toBe('That table is gone.');
+  });
+
+  it('does not watch again for a seated player: the server pushes the view when the seat comes back', async () => {
+    const { api, game, handlers } = setup({
+      getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } })),
+    });
+    await game.load();
+    vi.mocked(api.tableWatch).mockClear();
+
+    handlers.reconnected();
+    handlers.update({ tableId: 7, view: view({ turnSeat: 1, turnSecondsLeft: 30 }) });
+
+    expect(api.tableWatch).not.toHaveBeenCalled();
+    expect(game.state.view?.turnSeat).toBe(1);
+    expect(game.state.phase).toBe('table');
+  });
+
+  it('keeps the table of a seated player whose seat is still there after a reconnect', async () => {
+    const { api, game, handlers } = setup();
+    await game.load();
+    await game.create(2);
+    vi.mocked(api.getState).mockResolvedValue(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } }));
+    await vi.waitFor(() => expect(api.tablesList).toHaveBeenCalled());
+    vi.mocked(api.getState).mockClear();
+
+    handlers.reconnected();
+    await vi.waitFor(() => expect(api.getState).toHaveBeenCalledTimes(1));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(game.state.phase).toBe('table');
+    expect(game.state.view?.id).toBe(7);
+  });
+
+  it('goes back to the list when the seat of a seated player is gone after a reconnect', async () => {
+    const { api, game, handlers } = setup();
+    await game.load();
+    await game.create(2);
+    // The table was dropped at a restart, or the grace ended before the page reconnected: no push comes.
+    vi.mocked(api.getState).mockResolvedValue(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: null } }));
+
+    handlers.reconnected();
+    await vi.waitFor(() => expect(game.state.phase).toBe('list'));
+
+    expect(game.state.view).toBeNull();
+    expect(game.state.message).toBe('That table is gone.');
+  });
+
+  it('goes back to the list when a reconnected player now sits at another table', async () => {
+    const { api, game, handlers } = setup();
+    await game.load();
+    await game.create(2);
+    vi.mocked(api.getState).mockResolvedValue(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view({ id: 9 }) } }));
+
+    handlers.reconnected();
+    await vi.waitFor(() => expect(game.state.phase).toBe('list'));
+
+    expect(game.state.message).toBe('That table is gone.');
+  });
+
+  it('keeps a push that arrives while the watch is being asked again', async () => {
+    const { api, game, handlers } = setup();
+    await game.load();
+    await game.watch(7);
+    let answer: (value: Awaited<ReturnType<PokerApi['tableWatch']>>) => void = () => {};
+    vi.mocked(api.tableWatch).mockImplementationOnce(async () => new Promise((resolve) => {
+      answer = resolve;
+    }));
+
+    handlers.reconnected();
+    handlers.update({ tableId: 7, view: view({ mySeat: null, turnSeat: 1 }) });
+    answer(ok(view({ mySeat: null, turnSeat: 0 })));
+    await vi.waitFor(() => expect(api.tableWatch).toHaveBeenCalled());
+    await Promise.resolve();
+
+    expect(game.state.view?.turnSeat).toBe(1);
+  });
+
+  it('refreshes the list of tables when the connection comes back on the list', async () => {
+    const { api, game, handlers } = setup();
+    await game.load();
+    vi.mocked(api.tablesList).mockClear();
+
+    handlers.reconnected();
+
+    await vi.waitFor(() => expect(api.tablesList).toHaveBeenCalledTimes(1));
   });
 
   it('does not sit at a second table while seated', async () => {
@@ -311,7 +429,7 @@ describe('poker controller', () => {
 
     game.destroy();
 
-    expect(unsubscribed).toHaveBeenCalledTimes(2);
+    expect(unsubscribed).toHaveBeenCalledTimes(3);
   });
 });
 

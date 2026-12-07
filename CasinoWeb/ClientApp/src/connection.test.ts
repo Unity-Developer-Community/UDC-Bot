@@ -83,6 +83,80 @@ describe('casinoConnection', () => {
     expect(seen.slice(2)).toEqual(['reconnecting', 'connected']);
   });
 
+  it('tells the listeners when the library reconnects, and not on the first connect', async () => {
+    const { connection, hub } = setup();
+    const back = vi.fn();
+    connection.onReconnected(back);
+
+    await connection.start();
+    expect(back).not.toHaveBeenCalled();
+    hub.reconnecting();
+    hub.reconnected();
+
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the listeners when the page starts the connection again after the library gave up', async () => {
+    const { connection, hub } = setup();
+    const back = vi.fn();
+    const stop = connection.onReconnected(back);
+    await connection.start();
+
+    hub.state = HubConnectionState.Disconnected;
+    hub.closed();
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS.at(-1)!);
+    expect(back).toHaveBeenCalledTimes(1);
+
+    stop();
+    hub.state = HubConnectionState.Disconnected;
+    hub.closed();
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS.at(-1)!);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a start after a deliberate stop as a first connect', async () => {
+    const { connection } = setup();
+    const back = vi.fn();
+    connection.onReconnected(back);
+    await connection.start();
+
+    await connection.stop();
+    await connection.start();
+
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('still counts the connection as made when a listener throws', async () => {
+    const { connection, hub } = setup();
+    const back = vi.fn(() => {
+      throw new Error('listener failed');
+    });
+    connection.onReconnected(back);
+    await connection.start();
+    hub.state = HubConnectionState.Disconnected;
+    hub.closed();
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS.at(-1)!).catch(() => {});
+    hub.state = HubConnectionState.Disconnected;
+    hub.closed();
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS.at(-1)!).catch(() => {});
+
+    expect(back.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('does not count a first connect that needed a retry as a reconnection', async () => {
+    const { connection, hub } = setup();
+    const back = vi.fn();
+    connection.onReconnected(back);
+    hub.failNextStart = true;
+
+    await connection.start();
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS.at(-1)!);
+
+    expect(connection.status).toBe('connected');
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it('reports offline when the first connect fails and tries again later', async () => {
     const { connection, hub, seen } = setup();
     hub.failNextStart = true;

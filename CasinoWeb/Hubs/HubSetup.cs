@@ -19,8 +19,8 @@ public static class HubSetup
 
     public static IServiceCollection AddCasinoHub(this IServiceCollection services)
     {
-        // First, so the tables exist and the bets a previous run left are given back before any request or sweeper runs.
-        services.AddHostedService<StartupRecovery>();
+        // First, so the saved tables are back and the bets nobody holds are given back before any request or sweeper runs.
+        services.AddHostedService<GameRestorer>();
         services.AddSingleton<ActionRateLimiter>();
         // The bot's ledger keeps the jackpot; the web one records each bet in play through the store. The bot itself keeps CasinoSlotsLedger.
         services.AddSingleton<CasinoSlotsLedger>();

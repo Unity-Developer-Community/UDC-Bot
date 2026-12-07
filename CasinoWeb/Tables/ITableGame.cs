@@ -51,6 +51,9 @@ public interface ITableGame
     /// <summary>The game's own state for the saved table: its setup and every accepted call of the hand it holds.</summary>
     GameSnapshot Snapshot();
 
+    /// <summary>Puts back what <see cref="Snapshot"/> saved, on a game that has dealt nothing. Throws when the snapshot cannot be replayed.</summary>
+    void Restore(GameSnapshot snapshot);
+
     /// <summary>The hand as the viewer at <paramref name="viewerSeat"/> (or a watcher, when <c>null</c>) may see it.</summary>
     HandView? View(int? viewerSeat);
 }

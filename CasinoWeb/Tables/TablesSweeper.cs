@@ -1,6 +1,6 @@
 namespace CasinoWeb.Tables;
 
-/// <summary>Moves the table clocks every second (turn deadlines, grace periods, the next deal, AI moves) and, when the server stops gracefully, gives back the tokens of unfinished hands.</summary>
+/// <summary>Moves the table clocks every second (turn deadlines, grace periods, the next deal, AI moves) and, when the server stops gracefully, makes every table save itself once more.</summary>
 public sealed class TablesSweeper(TableService tables, TimeProvider time, ILogger<TablesSweeper> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
@@ -30,8 +30,8 @@ public sealed class TablesSweeper(TableService tables, TimeProvider time, ILogge
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        // The ticks stop first, so none can deal a hand whose tokens are being given back.
+        // The ticks stop first, so none starts while the tables refuse their last changes.
         await base.StopAsync(cancellationToken);
-        await tables.ReleaseAllAsync();
+        await tables.StopAsync();
     }
 }
