@@ -28,6 +28,25 @@ public class Blackjack : ACasinoGame<BlackjackPlayerData, BlackjackPlayerAction>
 
     public Deck Deck { get; set; } = new Deck();
 
+    private readonly IReadOnlyList<Card>? _deckOrder;
+
+    /// <summary>A game that deals from a freshly shuffled deck, as the Discord game always does.</summary>
+    public Blackjack()
+    {
+    }
+
+    /// <summary>
+    /// A game that deals from this deck, first card first, instead of a shuffled one, so a saved hand can be replayed
+    /// (<see cref="DealtDeck"/> and the player's actions give it back).
+    /// </summary>
+    public Blackjack(IEnumerable<Card> deckOrder)
+    {
+        _deckOrder = [.. deckOrder];
+    }
+
+    /// <summary>The whole deck in the order the game was dealt from, before the first card was drawn; empty before the game starts.</summary>
+    public IReadOnlyList<Card> DealtDeck { get; private set; } = [];
+
     public List<Card> DealerCards { get; set; } = [];
     public List<BlackjackPlayerAction> DealerActions { get; } = [];
 
@@ -70,9 +89,17 @@ public class Blackjack : ACasinoGame<BlackjackPlayerData, BlackjackPlayerAction>
     {
         State = GameState.InProgress;
 
-        // Create a new deck for the game. The deck contains one standard 52-card deck per player
-        Deck = new Deck(times: Players.Count * 1);
-        Deck.Shuffle();
+        // The deck contains one standard 52-card deck per player, unless the game was given a deck order to deal from
+        if (_deckOrder is null)
+        {
+            Deck = new Deck(times: Players.Count * 1);
+            Deck.Shuffle();
+        }
+        else
+        {
+            Deck = new Deck(_deckOrder);
+        }
+        DealtDeck = Deck.PeekTop(Deck.CardsRemaining);
         foreach (var player in Players)
         {
             GameData[player].PlayerCards.Clear();

@@ -209,23 +209,8 @@ public sealed class ScriptedSlotRandom : ISlotRandom
 }
 
 /// <summary>A blackjack dealt from a fixed order of cards: player, dealer, player, dealer, then the draws in order.</summary>
-public sealed class RiggedBlackjack(params Card[] order) : Blackjack
+public sealed class RiggedBlackjack(params Card[] order) : Blackjack(order)
 {
-    protected override void InitializeGame()
-    {
-        base.InitializeGame();
-        Deck = new Deck(order);
-        foreach (var player in Players)
-            GameData[player].PlayerCards.Clear();
-        DealerCards.Clear();
-        for (var i = 0; i < 2; i++)
-        {
-            foreach (var player in Players)
-                GameData[player].PlayerCards.Add(Deck.DrawCard()!);
-            DealerCards.Add(Deck.DrawCard()!);
-        }
-    }
-
     /// <summary>Spades of the given values: 1 is an ace, 11–13 are faces.</summary>
     public static Card[] Cards(params int[] values) => values.Select(v => new Card(v, CardSuit.Spades)).ToArray();
 }

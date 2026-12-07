@@ -189,7 +189,7 @@ public sealed class WebSlotsLedgerTests
         Assert.Empty(_store.Stakes);
         Assert.Equal(-10, _database.Repo.Transactions.Last(t => t.Kind == TransactionKind.Game).Amount);
 
-        slots.ToggleHold(4242, spin.Hold!.OfferId, 0);
+        await slots.ToggleHoldAsync(4242, spin.Hold!.OfferId, 0);
         random.Enqueue(StopOf(1, SlotSymbol.Cherry), StopOf(2, SlotSymbol.Lemon)); // a pair pays 2x
         var respin = await slots.RespinAsync(4242, spin.Hold.OfferId);
 

@@ -110,7 +110,7 @@ public sealed class GameRestorerTests
     [Fact]
     public async Task A_database_whose_saved_games_cannot_be_read_stops_the_start()
     {
-        var restorer = new GameRestorer(new UnreadableStore(failGames: true), _casino.Saves, _casino.Tables, Logging);
+        var restorer = new GameRestorer(new UnreadableStore(failGames: true), _casino.Saves, _casino.Tables, _casino.Blackjack, _casino.Slots, _storage.Clock, Logging);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => restorer.StartAsync(CancellationToken.None));
     }
@@ -118,7 +118,7 @@ public sealed class GameRestorerTests
     [Fact]
     public async Task A_database_whose_bets_in_play_cannot_be_read_stops_the_start()
     {
-        var restorer = new GameRestorer(new UnreadableStore(failGames: false), _casino.Saves, _casino.Tables, Logging);
+        var restorer = new GameRestorer(new UnreadableStore(failGames: false), _casino.Saves, _casino.Tables, _casino.Blackjack, _casino.Slots, _storage.Clock, Logging);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => restorer.StartAsync(CancellationToken.None));
     }

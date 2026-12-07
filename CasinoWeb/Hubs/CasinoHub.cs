@@ -58,8 +58,8 @@ public sealed class CasinoHub(SlotsService slots, SlotsWinAnnouncer announcer, W
 
     /// <summary>The held reels after the flip, or <c>null</c> when the offer is gone or expired.</summary>
     [GameAction]
-    public SlotsHoldDto? SlotsToggleHold(long offerId, int reel) =>
-        slots.ToggleHold(UserId, offerId, reel) is { } hold ? SlotsHoldDto.From(hold) : null;
+    public async Task<SlotsHoldDto?> SlotsToggleHold(long offerId, int reel) =>
+        await slots.ToggleHoldAsync(UserId, offerId, reel) is { } hold ? SlotsHoldDto.From(hold) : null;
 
     [GameAction]
     public async Task<SlotsPlayDto> SlotsRespin(long offerId) => Announced(await slots.RespinAsync(UserId, offerId));

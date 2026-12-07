@@ -25,13 +25,16 @@ public static class HubSetup
         // The bot's ledger keeps the jackpot; the web one records each bet in play through the store. The bot itself keeps CasinoSlotsLedger.
         services.AddSingleton<CasinoSlotsLedger>();
         services.AddSingleton<WebSlotsLedger>();
+        // The offers are served from memory and also saved, so a restart gives them back (GameRestorer).
+        services.AddSingleton<ISlotsHoldStore, WebSlotsHoldStore>();
         // No renderer: the browser animates the reels, so a spin returns no GIF.
         services.AddSingleton(sp => new SlotsService(
             sp.GetRequiredService<WebSlotsLedger>(),
             new SecureSlotRandom(),
             renderer: null,
             sp.GetRequiredService<ILoggingService>(),
-            TimeProvider.System));
+            TimeProvider.System,
+            sp.GetRequiredService<ISlotsHoldStore>()));
         // A fresh shuffled game per hand; the tests replace it to deal fixed cards.
         services.AddSingleton<Func<Blackjack>>(_ => () => new Blackjack());
         services.AddSingleton<WebBlackjackService>();

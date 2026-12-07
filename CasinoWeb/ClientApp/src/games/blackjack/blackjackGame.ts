@@ -83,7 +83,7 @@ export function refusalText(status: BlackjackStatus): string {
     case 'invalidBet':
       return 'That bet is not allowed.';
     case 'noHand':
-      return 'This hand is over: it was settled after a few minutes without action, or the casino restarted and gave the bet back. Deal a new one.';
+      return 'This hand is over: it was settled after a few minutes without action. Deal a new one.';
     case 'notAllowed':
       return 'That move is not possible right now.';
     case 'handInProgress':

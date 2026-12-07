@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CasinoWeb.Configuration;
 using CasinoWeb.Data;
+using CasinoWeb.Games;
 using CasinoWeb.Games.Poker;
 using CasinoWeb.Tables;
 using DiscordBot.Domain;
@@ -40,6 +41,9 @@ internal sealed class SharedStorage
     /// <summary>The cards of the next hands (see <see cref="Poker.HoldemTestKit.Deck"/>); a shuffled deck when empty.</summary>
     public Queue<List<Card>> Decks { get; } = new();
 
+    /// <summary>The cards of the next blackjack hands, one array per hand (see <see cref="RiggedBlackjack"/>); a shuffled deck when empty.</summary>
+    public Queue<Card[]> BlackjackDecks { get; } = new();
+
     public BotSettings Settings { get; } = new() { Casino = new CasinoSettings { Enabled = true, StartingTokens = Start } };
 
     public CasinoHostOptions Host { get; } = new() { AllowAiSeats = true };
@@ -62,12 +66,24 @@ internal sealed class Casino
     public Casino(SharedStorage storage)
     {
         Saves = new GameSaves(storage.Store, storage.Keys);
-        var ledger = new TableLedger(new CasinoService(storage.Database, storage.Logging, storage.Settings), storage.Store, storage.Logging);
+        var casinoService = new CasinoService(storage.Database, storage.Logging, storage.Settings);
+        var ledger = new TableLedger(casinoService, storage.Store, storage.Logging);
         Tables = new TableService(
             ledger, Saves, storage.Settings, Options.Create(storage.Host), storage.Clock, storage.Logging, new PresenceTracker(), Notifier,
             stakes => new PokerTableGame(stakes, () => storage.Decks.Count > 0 ? storage.Decks.Dequeue() : HoldemDeck.Shuffled()));
-        Restorer = new GameRestorer(storage.Store, Saves, Tables, storage.Logging);
+        Blackjack = new WebBlackjackService(
+            casinoService, storage.Store, Saves, storage.Settings, storage.Logging, storage.Clock,
+            () => storage.BlackjackDecks.TryDequeue(out var cards) ? new RiggedBlackjack(cards) : new Blackjack());
+        var slotsLedger = new WebSlotsLedger(new CasinoSlotsLedger(casinoService, storage.Database), casinoService, storage.Store, storage.Logging);
+        Slots = new SlotsService(slotsLedger, SlotRandom, null, storage.Logging, storage.Clock, new WebSlotsHoldStore(Saves, storage.Clock));
+        Restorer = new GameRestorer(storage.Store, Saves, Tables, Blackjack, Slots, storage.Clock, storage.Logging);
     }
+
+    public WebBlackjackService Blackjack { get; }
+
+    public SlotsService Slots { get; }
+
+    public ScriptedSlotRandom SlotRandom { get; } = new();
 
     public RecordingNotifier Notifier { get; } = new();
 

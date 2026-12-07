@@ -4,6 +4,7 @@ using DiscordBot.Domain;
 using DiscordBot.Services.Fun.Casino;
 using DiscordBot.Services.Logging;
 using DiscordBot.Settings;
+using Microsoft.AspNetCore.DataProtection;
 using static CasinoWeb.Tests.RiggedBlackjack;
 
 namespace CasinoWeb.Tests;
@@ -20,13 +21,15 @@ public sealed class WebBlackjackServiceTests
     private readonly Queue<Card[]> _decks = new();
     private readonly BotSettings _settings = new() { Casino = new CasinoSettings { StartingTokens = Start, GameTimeoutMinutes = 5 } };
     private readonly FakeWebCasinoStore _store;
+    private readonly GameSaves _saves;
     private readonly WebBlackjackService _blackjack;
 
     public WebBlackjackServiceTests()
     {
         _store = new FakeWebCasinoStore(_database.Repo);
         var casino = new CasinoService(_database, _logging, _settings);
-        _blackjack = new WebBlackjackService(casino, _store, _settings, _logging, _clock, () => new RiggedBlackjack(_decks.Dequeue()));
+        _saves = new GameSaves(_store, new EphemeralDataProtectionProvider());
+        _blackjack = new WebBlackjackService(casino, _store, _saves, _settings, _logging, _clock, () => new RiggedBlackjack(_decks.Dequeue()));
     }
 
     private long Balance => _database.Repo.Users[PlayerId].Tokens;
@@ -378,13 +381,13 @@ public sealed class WebBlackjackServiceTests
     }
 
     [Fact]
-    public async Task Stopping_deletes_the_bets_in_play()
+    public async Task Stopping_keeps_the_bets_in_play()
     {
-        await DealAsync(100, 10, 10, 9, 7);
+        var deal = await DealAsync(100, 10, 10, 9, 7);
 
-        await _blackjack.ReleaseAllAsync();
+        await _blackjack.StopAsync();
 
-        Assert.Empty(_store.Stakes);
+        Assert.Equal([new Stake(HandKey(deal), PlayerId, 100)], _store.Stakes);
     }
 
     #endregion
@@ -421,26 +424,69 @@ public sealed class WebBlackjackServiceTests
     }
 
     [Fact]
-    public async Task Stopping_gives_back_every_open_bet_and_refuses_new_deals()
+    public async Task Stopping_refuses_new_deals_and_actions_and_gives_nothing_back()
     {
-        await DealAsync(100, 10, 10, 9, 7);
+        var deal = await DealAsync(100, 10, 10, 9, 7);
         const ulong other = 99;
         _database.Repo.Users["99"] = new CasinoUser { UserID = "99", Tokens = 500 };
         _decks.Enqueue(Cards(10, 10, 9, 7));
         await _blackjack.DealAsync(other, 200);
 
-        await _blackjack.ReleaseAllAsync();
+        await _blackjack.StopAsync();
 
-        Assert.Equal(Start, Balance);
-        Assert.Equal(500, _database.Repo.Users["99"].Tokens);
+        Assert.Equal(Start - 100, Balance);
+        Assert.Equal(300, _database.Repo.Users["99"].Tokens);
         Assert.Empty(GameTransactions);
-        Assert.Null(await _blackjack.GetOpenHandAsync(Player, Balance));
-        Assert.Equal(BlackjackStatus.Failed, (await DealAsync(100, 10, 10, 9, 7)).Status);
-        Assert.Equal(Start, Balance);
+        Assert.Equal(2, _store.Stakes.Count);
+        Assert.Equal(2, _store.Games.Count);
+        // The hand is still there to be read, but nothing changes it.
+        Assert.Equal(deal.Hand!.HandId, (await _blackjack.GetOpenHandAsync(Player, Balance))!.HandId);
+        Assert.Equal(BlackjackStatus.Failed, (await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand)).Status);
+        Assert.Equal(BlackjackStatus.HandInProgress, (await DealAsync(100, 10, 10, 9, 7)).Status);
+        Assert.Equal(BlackjackStatus.Failed, (await _blackjack.DealAsync(1, 100)).Status);
+        Assert.Equal(Start - 100, Balance);
     }
 
     [Fact]
-    public async Task The_background_service_gives_the_bets_back_when_the_server_stops()
+    public async Task A_stopped_service_leaves_idle_hands_alone()
+    {
+        await DealAsync(100, 10, 10, 9, 7);
+        await _blackjack.StopAsync();
+        _clock.Advance(TimeSpan.FromMinutes(30));
+
+        await _blackjack.SweepIdleHandsAsync();
+
+        Assert.NotNull(await _blackjack.GetOpenHandAsync(Player, Balance));
+        Assert.Empty(GameTransactions);
+    }
+
+    [Fact]
+    public async Task Stopping_waits_for_an_action_under_way()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        var inside = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.BeforeSettle = () =>
+        {
+            inside.SetResult();
+            release.Task.Wait();
+        };
+        var standing = Task.Run(() => _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand));
+        await inside.Task;
+
+        var stopping = _blackjack.StopAsync();
+
+        Assert.False(stopping.IsCompleted);
+        release.SetResult();
+        Assert.Equal(BlackjackStatus.Ok, (await standing).Status);
+        await stopping;
+        Assert.Empty(_store.Stakes);
+        Assert.Equal(Start + 100, Balance);
+        Assert.DoesNotContain(_store.Games.Keys, key => key == $"blackjack:{deal.Hand!.HandId}");
+    }
+
+    [Fact]
+    public async Task The_background_service_stops_the_hands_without_giving_the_bets_back_when_the_server_stops()
     {
         await DealAsync(100, 10, 10, 9, 7);
         var sweeper = new BlackjackSweeper(_blackjack, Microsoft.Extensions.Logging.Abstractions.NullLogger<BlackjackSweeper>.Instance);
@@ -448,8 +494,180 @@ public sealed class WebBlackjackServiceTests
 
         await sweeper.StopAsync(CancellationToken.None);
 
-        Assert.Equal(Start, Balance);
-        Assert.Null(await _blackjack.GetOpenHandAsync(Player, Balance));
+        Assert.Equal(Start - 100, Balance);
+        Assert.Single(_store.Stakes);
+        Assert.NotNull(await _blackjack.GetOpenHandAsync(Player, Balance));
+        Assert.Equal(BlackjackStatus.Failed, (await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand)).Status);
+    }
+
+    #endregion
+
+    #region Saved hands (AC9, AC11)
+
+    private BlackjackSave SavedHand(BlackjackPlay play) => _saves.Read<BlackjackSave>(_store.Games[HandKey(play)].State);
+
+    [Fact]
+    public async Task A_deal_saves_the_hand_with_its_deck_and_no_action_yet()
+    {
+        var play = await DealAsync(100, 5, 10, 6, 7, 10);
+
+        var save = SavedHand(play);
+
+        Assert.Equal(play.Hand!.HandId, save.HandId);
+        Assert.Equal((Player, 100), (save.UserId, save.Bet));
+        Assert.Equal(Cards(5, 10, 6, 7, 10).Select(c => c.Value), save.Deck.Select(c => c.Value));
+        Assert.Empty(save.Actions);
+    }
+
+    [Fact]
+    public async Task A_saved_hand_shows_no_card_in_the_database()
+    {
+        var play = await DealAsync(100, 5, 10, 6, 7, 10);
+
+        var stored = System.Text.Encoding.UTF8.GetString(_store.Games[HandKey(play)].State);
+
+        Assert.DoesNotContain("Spades", stored);
+        Assert.DoesNotContain("Suit", stored);
+    }
+
+    [Fact]
+    public async Task Every_action_that_keeps_the_hand_open_saves_it_again()
+    {
+        var play = await DealAsync(100, 2, 10, 3, 7, 2, 2);
+        var savedAt = _clock.GetUtcNow();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Hit);
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Hit);
+
+        Assert.Equal([BlackjackPlayerAction.Hit, BlackjackPlayerAction.Hit], SavedHand(play).Actions);
+        Assert.Equal(savedAt + TimeSpan.FromSeconds(30), _store.Games[HandKey(play)].UpdatedAt);
+    }
+
+    [Fact]
+    public async Task A_double_down_is_saved_after_its_second_bet_is_taken()
+    {
+        // 5 + 6 doubled on a 10 wins; the settlement fails, so the hand stays saved for the next start.
+        var deal = await DealAsync(100, 5, 10, 6, 7, 10);
+        _database.Repo.FailAdjust = true;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.DoubleDown);
+
+        Assert.Equal([BlackjackPlayerAction.DoubleDown], SavedHand(deal).Actions);
+        Assert.Equal(200, Assert.Single(_store.Stakes).Amount);
+    }
+
+    [Fact]
+    public async Task A_finished_hand_deletes_its_save()
+    {
+        await DealAsync(100, 10, 10, 9, 7);
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        Assert.Empty(_store.Games);
+    }
+
+    [Fact]
+    public async Task A_blackjack_on_the_deal_is_saved_before_it_is_paid_and_the_save_goes_once_paid()
+    {
+        var savedWhenPaying = false;
+        _store.BeforeSettle = () => savedWhenPaying = _store.Games.Count == 1;
+
+        await DealAsync(100, 1, 10, 13, 7);
+
+        Assert.True(savedWhenPaying);
+        Assert.Empty(_store.Games);
+        Assert.Equal(Start + 100, Balance);
+    }
+
+    [Fact]
+    public async Task A_blackjack_on_the_deal_whose_save_fails_is_still_paid()
+    {
+        _store.FailSaves = true;
+
+        var play = await DealAsync(100, 1, 10, 13, 7);
+
+        // The hand ends in the same call, and its bet in play makes the payment happen once: nothing is lost by paying.
+        Assert.Equal(BlackjackStatus.Ok, play.Status);
+        Assert.Equal(Start + 100, Balance);
+        Assert.Empty(_store.Stakes);
+        Assert.Contains(_logging.Lines, l => l.Severity == ExtendedLogSeverity.Error && l.Message.Contains("ERROR saving hand"));
+    }
+
+    [Fact]
+    public async Task A_save_that_fails_does_not_stop_the_hand_and_the_next_change_saves_it_whole()
+    {
+        _store.FailSaves = true;
+        var play = await DealAsync(100, 2, 10, 3, 7, 2, 2);
+        Assert.Equal(BlackjackStatus.Ok, play.Status);
+        Assert.Empty(_store.Games);
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Hit);
+        _store.FailSaves = false;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Hit);
+
+        Assert.Equal([BlackjackPlayerAction.Hit, BlackjackPlayerAction.Hit], SavedHand(play).Actions);
+    }
+
+    [Fact]
+    public async Task A_settlement_that_fails_keeps_the_saved_hand_for_the_next_start_to_pay()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        _database.Repo.FailAdjust = true;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        Assert.Equal([BlackjackPlayerAction.Stand], SavedHand(deal).Actions);
+    }
+
+    [Fact]
+    public async Task A_failed_settlement_of_a_saved_hand_says_the_next_start_pays_it()
+    {
+        await DealAsync(100, 10, 10, 9, 7);
+        _database.Repo.FailAdjust = true;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        Assert.Contains(_logging.Lines, l => l.Severity == ExtendedLogSeverity.Error
+            && l.Message.Contains("the hand stays saved: the next start pays it from the save (200 tokens)")
+            && l.Message.Contains("100 tokens above the bet"));
+    }
+
+    [Fact]
+    public async Task A_failed_settlement_of_an_unsaved_hand_says_only_the_bet_comes_back_and_what_to_credit()
+    {
+        _store.FailSaves = true;
+        await DealAsync(100, 10, 10, 9, 7);
+        _database.Repo.FailAdjust = true;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        Assert.Contains(_logging.Lines, l => l.Severity == ExtendedLogSeverity.Error
+            && l.Message.Contains("the hand is not saved: the next start gives the bet of 100 tokens back only, so credit the 100 tokens of winnings"));
+    }
+
+    [Fact]
+    public async Task A_hand_whose_bet_is_gone_deletes_its_save_unpaid()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        await _store.GiveBackAsync(PlayerId, HandKey(deal));
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        Assert.Empty(_store.Games);
+    }
+
+    [Fact]
+    public async Task An_idle_hand_is_saved_as_stood_before_it_is_paid()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        var actions = new List<BlackjackPlayerAction>();
+        _store.BeforeSettle = () => actions.AddRange(SavedHand(deal).Actions);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        await _blackjack.SweepIdleHandsAsync();
+
+        Assert.Equal([BlackjackPlayerAction.Stand], actions);
     }
 
     #endregion

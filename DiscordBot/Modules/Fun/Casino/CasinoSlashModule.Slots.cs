@@ -85,7 +85,7 @@ public partial class CasinoSlashModule
         public async Task ToggleHold(string offerRaw, string reelRaw)
         {
             var hold = long.TryParse(offerRaw, out var offerId) && int.TryParse(reelRaw, out var reel)
-                ? SlotsService.ToggleHold(Context.User.Id, offerId, reel)
+                ? await SlotsService.ToggleHoldAsync(Context.User.Id, offerId, reel)
                 : null;
             if (hold is null)
             {

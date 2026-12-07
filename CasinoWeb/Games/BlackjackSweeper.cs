@@ -1,6 +1,6 @@
 namespace CasinoWeb.Games;
 
-/// <summary>Settles idle blackjack hands in the background and gives back the open bets when the server stops gracefully.</summary>
+/// <summary>Settles idle blackjack hands in the background, and stops them from changing when the server stops gracefully: the open hands stay saved.</summary>
 public sealed class BlackjackSweeper(WebBlackjackService blackjack, ILogger<BlackjackSweeper> logger) : BackgroundService
 {
     // A hand is settled at most this long after its timeout.
@@ -31,8 +31,8 @@ public sealed class BlackjackSweeper(WebBlackjackService blackjack, ILogger<Blac
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        // The sweep stops first, so it cannot settle a hand whose bet is being given back.
+        // The sweep stops first; then nothing changes any more and no hand is given back: the next start restores them.
         await base.StopAsync(cancellationToken);
-        await blackjack.ReleaseAllAsync();
+        await blackjack.StopAsync();
     }
 }

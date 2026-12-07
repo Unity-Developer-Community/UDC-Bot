@@ -28,6 +28,30 @@ public static class GameKeys
             && int.TryParse(game.AsSpan("poker:".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out tableId)
             && Poker(tableId) == game;
     }
+
+    /// <summary>One row per open blackjack hand, the same key as the hand's bet in play (<see cref="StakeKeys.Blackjack"/>).</summary>
+    public static string Blackjack(Guid handId) => $"blackjack:{handId}";
+
+    /// <summary>The hand id of a <see cref="Blackjack"/> key; <c>false</c> for any other key.</summary>
+    public static bool TryParseBlackjack(string game, out Guid handId)
+    {
+        handId = Guid.Empty;
+        return game.StartsWith("blackjack:", StringComparison.Ordinal)
+            && Guid.TryParseExact(game.AsSpan("blackjack:".Length), "D", out handId)
+            && Blackjack(handId) == game;
+    }
+
+    /// <summary>One row per player holding a slots hold offer.</summary>
+    public static string SlotsOffer(ulong userId) => $"slots-offer:{userId}";
+
+    /// <summary>The player of a <see cref="SlotsOffer"/> key; <c>false</c> for any other key.</summary>
+    public static bool TryParseSlotsOffer(string game, out ulong userId)
+    {
+        userId = 0;
+        return game.StartsWith("slots-offer:", StringComparison.Ordinal)
+            && ulong.TryParse(game.AsSpan("slots-offer:".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out userId)
+            && SlotsOffer(userId) == game;
+    }
 }
 
 /// <summary>A saved game as the database holds it: <see cref="State"/> is protected, see <c>GameSaves</c>.</summary>

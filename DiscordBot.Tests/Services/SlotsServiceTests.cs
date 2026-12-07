@@ -25,6 +25,9 @@ public class SlotsServiceTests
         public bool ClaimReturnsNothing { get; set; }
         public Func<Task>? BeforeGetTokens { get; set; }
 
+        /// <summary>Runs right before a settlement, to see what the service did before it paid.</summary>
+        public Action? BeforeSettle { get; set; }
+
         /// <summary>Runs right before a bet is reserved, to change the balance the way a concurrent command would.</summary>
         public Action? BeforeReserve { get; set; }
 
@@ -53,6 +56,7 @@ public class SlotsServiceTests
         /// <summary>Credits are recorded with the net amount, like the transaction row.</summary>
         public Task<long> Settle(string userId, long payout, long net, Dictionary<string, string> details)
         {
+            BeforeSettle?.Invoke();
             if (FailCredit) throw new InvalidOperationException("database down");
             Tokens += payout;
             Credits.Add((net, details));
@@ -96,6 +100,34 @@ public class SlotsServiceTests
             fail ? throw new InvalidOperationException("no art") : Task.FromResult(new MemoryStream([1, 2, 3]));
     }
 
+    /// <summary>Keeps what the service saves and deletes, in order.</summary>
+    private sealed class RecordingHoldStore : ISlotsHoldStore
+    {
+        public List<string> Events { get; } = [];
+        public Dictionary<ulong, SlotsHoldOffer> Offers { get; } = [];
+        public bool FailSave { get; set; }
+        public bool FailDelete { get; set; }
+
+        /// <summary>While set, a save waits for it, as a slow database does.</summary>
+        public Task? BlockSave { get; set; }
+
+        public async Task SaveAsync(ulong userId, SlotsHoldOffer offer)
+        {
+            if (BlockSave is not null) await BlockSave;
+            if (FailSave) throw new InvalidOperationException("store down");
+            Events.Add($"save {offer.OfferId} [{string.Join(',', offer.Held.Select(h => h ? 1 : 0))}]");
+            Offers[userId] = offer;
+        }
+
+        public Task DeleteAsync(ulong userId)
+        {
+            if (FailDelete) throw new InvalidOperationException("store down");
+            Events.Add("delete");
+            Offers.Remove(userId);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class FakeTime : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
@@ -124,9 +156,9 @@ public class SlotsServiceTests
         public FakeLogging Logging { get; } = new();
         public SlotsService Service { get; }
 
-        public Fixture(bool renderFails = false, bool noRenderer = false)
+        public Fixture(bool renderFails = false, bool noRenderer = false, ISlotsHoldStore? holdStore = null)
         {
-            Service = new SlotsService(Ledger, Random, noRenderer ? null : new StubRenderer(renderFails), Logging, Time);
+            Service = new SlotsService(Ledger, Random, noRenderer ? null : new StubRenderer(renderFails), Logging, Time, holdStore);
         }
 
         /// <summary>Queues the stops that put these symbols on the payline.</summary>
@@ -456,7 +488,7 @@ public class SlotsServiceTests
         var f = new Fixture();
         f.LosingSpinWithHold();
         var spin = await f.Service.SpinAsync(UserId, 10);
-        var hold = f.Service.ToggleHold(UserId, spin.Hold!.OfferId, 0)!;
+        var hold = (await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 0))!;
         Assert.True(hold.Held[0]);
         // Reel 0 stays on the lemon; the other two land on lemons: three lemons pay 3x.
         f.Random.Enqueue(StopOf(1, SlotSymbol.Lemon), StopOf(2, SlotSymbol.Lemon));
@@ -560,10 +592,10 @@ public class SlotsServiceTests
         var spin = await f.Service.SpinAsync(UserId, 10);
 
         f.Time.Now += TimeSpan.FromMinutes(9);
-        Assert.NotNull(f.Service.ToggleHold(UserId, spin.Hold!.OfferId, 1));
+        Assert.NotNull(await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 1));
 
         f.Time.Now += TimeSpan.FromMinutes(1);
-        Assert.Null(f.Service.ToggleHold(UserId, spin.Hold.OfferId, 1));
+        Assert.Null(await f.Service.ToggleHoldAsync(UserId, spin.Hold.OfferId, 1));
         Assert.Equal(SlotsStatus.NoHold, (await f.Service.RespinAsync(UserId, spin.Hold.OfferId)).Status);
     }
 
@@ -576,7 +608,7 @@ public class SlotsServiceTests
         f.LosingSpinWithoutHold();
         await f.Service.SpinAsync(UserId, 10);
 
-        Assert.Null(f.Service.ToggleHold(UserId, spin.Hold!.OfferId, 0));
+        Assert.Null(await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 0));
         Assert.Equal(SlotsStatus.NoHold, (await f.Service.RespinAsync(UserId, spin.Hold.OfferId)).Status);
     }
 
@@ -587,7 +619,7 @@ public class SlotsServiceTests
         f.LosingSpinWithHold();
         var spin = await f.Service.SpinAsync(UserId, 10);
 
-        Assert.Null(f.Service.ToggleHold(UserId + 1, spin.Hold!.OfferId, 0));
+        Assert.Null(await f.Service.ToggleHoldAsync(UserId + 1, spin.Hold!.OfferId, 0));
         Assert.Equal(SlotsStatus.NoHold, (await f.Service.RespinAsync(UserId + 1, spin.Hold.OfferId)).Status);
     }
 
@@ -598,9 +630,172 @@ public class SlotsServiceTests
         f.LosingSpinWithHold();
         var spin = await f.Service.SpinAsync(UserId, 10);
 
-        Assert.True(f.Service.ToggleHold(UserId, spin.Hold!.OfferId, 2)!.Held[2]);
-        Assert.False(f.Service.ToggleHold(UserId, spin.Hold.OfferId, 2)!.Held[2]);
-        Assert.Null(f.Service.ToggleHold(UserId, spin.Hold.OfferId, 3));
+        Assert.True((await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 2))!.Held[2]);
+        Assert.False((await f.Service.ToggleHoldAsync(UserId, spin.Hold.OfferId, 2))!.Held[2]);
+        Assert.Null(await f.Service.ToggleHoldAsync(UserId, spin.Hold.OfferId, 3));
+    }
+
+    #endregion
+
+    #region Hold store seam (AC10, AC14)
+
+    [Fact]
+    public async Task HoldStore_ReceivesEachOfferAndEachToggle_WithItsExpiry()
+    {
+        var store = new RecordingHoldStore();
+        var f = new Fixture(holdStore: store);
+        f.LosingSpinWithHold();
+
+        var spin = await f.Service.SpinAsync(UserId, 10);
+        await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 1);
+
+        Assert.Equal(["save 1 [0,0,0]", "save 1 [0,1,0]"], store.Events);
+        Assert.Equal(f.Time.Now + TimeSpan.FromMinutes(10), store.Offers[UserId].ExpiresAt);
+        Assert.Equal(10, store.Offers[UserId].Bet);
+    }
+
+    [Fact]
+    public async Task HoldStore_DeletesTheOfferBeforeTheRespinIsPaid()
+    {
+        var store = new RecordingHoldStore();
+        var f = new Fixture(holdStore: store);
+        f.LosingSpinWithHold();
+        var spin = await f.Service.SpinAsync(UserId, 10);
+        var offerGoneWhenPaying = false;
+        f.Ledger.BeforeSettle = () => offerGoneWhenPaying = !store.Offers.ContainsKey(UserId);
+        await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 0);
+        f.Random.Enqueue(StopOf(1, SlotSymbol.Lemon), StopOf(2, SlotSymbol.Lemon)); // the held lemon and two more: three lemons pay
+
+        var respin = await f.Service.RespinAsync(UserId, spin.Hold.OfferId);
+
+        Assert.Equal(SlotsStatus.Ok, respin.Status);
+        Assert.True(offerGoneWhenPaying);
+    }
+
+    [Fact]
+    public async Task HoldStore_WhoseDeleteFails_RefusesTheRespinAndKeepsTheOffer()
+    {
+        var store = new RecordingHoldStore();
+        var f = new Fixture(holdStore: store);
+        f.LosingSpinWithHold();
+        var spin = await f.Service.SpinAsync(UserId, 10);
+        var creditsBefore = f.Ledger.Credits.Count;
+        store.FailDelete = true;
+
+        var refused = await f.Service.RespinAsync(UserId, spin.Hold!.OfferId);
+
+        Assert.Equal(SlotsStatus.Failed, refused.Status);
+        Assert.Equal(creditsBefore, f.Ledger.Credits.Count);
+        store.FailDelete = false;
+        Assert.NotNull(await f.Service.ToggleHoldAsync(UserId, spin.Hold.OfferId, 0));
+    }
+
+    [Fact]
+    public async Task HoldStore_WhoseSaveFails_DoesNotFailTheSpinOrTheToggle()
+    {
+        var store = new RecordingHoldStore { FailSave = true };
+        var f = new Fixture(holdStore: store);
+        f.LosingSpinWithHold();
+
+        var spin = await f.Service.SpinAsync(UserId, 10);
+
+        Assert.Equal(SlotsStatus.Ok, spin.Status);
+        Assert.NotNull(spin.Hold);
+        Assert.True((await f.Service.ToggleHoldAsync(UserId, spin.Hold.OfferId, 2))!.Held[2]);
+        Assert.Contains(f.Logging.Messages, m => m.Contains("ERROR saving the hold offer"));
+    }
+
+    [Fact]
+    public async Task HoldStore_LosesTheOfferAtTheNextSpin()
+    {
+        var store = new RecordingHoldStore();
+        var f = new Fixture(holdStore: store);
+        f.LosingSpinWithHold();
+        await f.Service.SpinAsync(UserId, 10);
+        f.LosingSpinWithoutHold();
+
+        await f.Service.SpinAsync(UserId, 10);
+
+        Assert.Empty(store.Offers);
+    }
+
+    [Fact]
+    public async Task HoldStore_Default_KeepsTheOffersInMemoryAsBefore()
+    {
+        var f = new Fixture();
+        f.LosingSpinWithHold();
+
+        var spin = await f.Service.SpinAsync(UserId, 10);
+
+        Assert.True((await f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 0))!.Held[0]);
+        f.Random.Enqueue(StopOf(1, SlotSymbol.Cherry), StopOf(2, SlotSymbol.Lemon));
+        Assert.Equal(SlotsStatus.Ok, (await f.Service.RespinAsync(UserId, spin.Hold.OfferId)).Status);
+    }
+
+    [Fact]
+    public async Task RestoreHold_PutsTheOfferBackWithItsHeldReelsAndExpiry_AndNewIdsStartAboveIt()
+    {
+        var f = new Fixture();
+        f.LosingSpinWithHold();
+        var spin = await f.Service.SpinAsync(UserId, 10);
+        var other = new Fixture();
+        var offer = new SlotsHoldOffer(7, spin.Result!, 10, [true, false, false], other.Time.Now + TimeSpan.FromMinutes(3));
+
+        other.Service.RestoreHold(UserId, offer);
+
+        Assert.Equal([true, true, false], (await other.Service.ToggleHoldAsync(UserId, 7, 1))!.Held);
+        other.Time.Now += TimeSpan.FromMinutes(3);
+        Assert.Null(await other.Service.ToggleHoldAsync(UserId, 7, 1));
+        other.LosingSpinWithHold();
+        Assert.Equal(8, (await other.Service.SpinAsync(UserId + 1, 10)).Hold!.OfferId);
+    }
+
+    [Fact]
+    public async Task ReserveOfferId_NeverLowersTheCounter()
+    {
+        var f = new Fixture();
+
+        f.Service.ReserveOfferId(5);
+        f.Service.ReserveOfferId(3);
+        f.LosingSpinWithHold();
+
+        Assert.Equal(6, (await f.Service.SpinAsync(UserId, 10)).Hold!.OfferId);
+    }
+
+    [Fact]
+    public async Task Stop_WaitsForAToggleThatIsSavingItsOffer()
+    {
+        var store = new RecordingHoldStore();
+        var f = new Fixture(holdStore: store);
+        f.LosingSpinWithHold();
+        var spin = await f.Service.SpinAsync(UserId, 10);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BlockSave = release.Task;
+        var toggling = f.Service.ToggleHoldAsync(UserId, spin.Hold!.OfferId, 1);
+
+        var stopping = f.Service.StopAsync();
+        await Task.Delay(50);
+
+        Assert.False(stopping.IsCompleted);
+        release.SetResult();
+        Assert.NotNull(await toggling);
+        await stopping;
+        Assert.Equal([false, true, false], store.Offers[UserId].Held);
+    }
+
+    [Fact]
+    public async Task Stop_RefusesSpinsRespinsAndToggles()
+    {
+        var f = new Fixture();
+        f.LosingSpinWithHold();
+        var spin = await f.Service.SpinAsync(UserId, 10);
+
+        await f.Service.StopAsync();
+
+        Assert.Equal(SlotsStatus.Failed, (await f.Service.SpinAsync(UserId, 10)).Status);
+        Assert.Equal(SlotsStatus.Failed, (await f.Service.RespinAsync(UserId, spin.Hold!.OfferId)).Status);
+        Assert.Null(await f.Service.ToggleHoldAsync(UserId, spin.Hold.OfferId, 0));
+        Assert.Equal(990, f.Ledger.Tokens);
     }
 
     #endregion

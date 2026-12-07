@@ -95,7 +95,7 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
             services.AddSingleton<IWebCasinoStore>(Store);
             // The slots rules and settlement run for real; only the balance, the dice and the clock are the test's.
             services.RemoveAll<SlotsService>();
-            services.AddSingleton(sp => new SlotsService(SlotsLedger, SlotRandom, null, sp.GetRequiredService<ILoggingService>(), Clock));
+            services.AddSingleton(sp => new SlotsService(SlotsLedger, SlotRandom, null, sp.GetRequiredService<ILoggingService>(), Clock, sp.GetRequiredService<ISlotsHoldStore>()));
             services.RemoveAll<Func<Blackjack>>();
             services.AddSingleton<Func<Blackjack>>(_ => () => BlackjackDecks.TryDequeue(out var cards) ? new RiggedBlackjack(cards) : new Blackjack());
             services.RemoveAll<Func<TableStakes, ITableGame>>();
