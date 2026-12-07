@@ -1,6 +1,6 @@
 # Decisions
 
-Next ID: D10
+Next ID: D11
 
 ## D1 Karma resets run in the bot, not in the database
 
@@ -73,3 +73,11 @@ The web casino creates `casino_web_stakes` (the bets in play: `Game`, `UserId`, 
 Why: the casino must restart at any moment without losing a game or a token. Only the database outlives the process, and the bet in play is the money record a restore checks the saved game against. A debit that also writes a second table does not break D4: the balance still changes through the repository's single relative statement (`TryDebitTokens`, `AdjustTokens`), only now inside a transaction that also holds the stake row. Every move locks the stake row before the balance row, so two moves never wait on each other in a circle. The store keeps inline SQL for the casino's own two tables and reuses `ICasinoRepo` (an Insight interface with `[Sql]` attributes) for balances and history rows, since the repository is bound to the transaction and the casino tables are not the bot's schema to put in its repository interfaces.
 
 Rejected: draining before a stop (tables still close, the casino is unreachable for the whole drain, and a crash is not helped); warning players (softens the loss, does not prevent it); waiting for a quiet moment (a table with players seated all evening is never quiet, and it adds a gate to the deploy pipeline); redeploying less often (no help on a crash, and a path filter guessing which bot files matter would one day run stale code); adding the tables to the bot's `DatabaseService` (the bot would own a schema only the casino reads).
+
+## D10 Saved web games are encrypted replay journals
+
+A saved poker hand or blackjack hand in `casino_web_games` is its setup (seats and stakes, button, blinds, the deck order as dealt) plus the journal of accepted moves, and the restore replays the journal through the unchanged rules (`PokerHandRecord.Replay`, `BlackjackSave`). Every save is versioned JSON protected with the casino's Data Protection keys (purpose `casino-games`, `GameSaves`). A finished hand is saved before anyone is paid, and paying takes the staked amount, so a bet left in play under a reused key (a table id after a restart, a retried hand) is given back instead of being swallowed.
+
+Why: the rules engines (`HoldemHand`, the bot's `Blackjack`) stay pure and unchanged, with no private field serialized and no second copy of the rules to keep in step; a replay that no longer matches (a rule change between deploys) fails loudly, and the restore then drops that game and gives its bets back. The deck and hole cards of running hands sit in the database, which Adminer users and backups can read, so they are encrypted with keys only the casino pod holds.
+
+Rejected: serializing the engines' internal state (couples the save format to private fields); plain JSON saves (anyone with database access could read the cards of a hand in play); no age limit on a restored poker hand (a hand saved more than 10 minutes before the restore is cancelled and its bets given back, since its players are long gone).
