@@ -1,6 +1,6 @@
 # Decisions
 
-Next ID: D11
+Next ID: D12
 
 ## D1 Karma resets run in the bot, not in the database
 
@@ -68,7 +68,7 @@ Rejected: Server GC (more memory, and the pod has half a CPU); `MALLOC_ARENA_MAX
 
 ## D9 The web casino keeps its game state and bets in play in its own tables
 
-The web casino creates `casino_web_stakes` (the bets in play: `Game`, `UserId`, `Amount`, primary key `(Game, UserId)`, the game keyed `poker:<table>:<hand>`, `blackjack:<handId>` or `slots:<user>`) and `casino_web_games` (the saved games) at start with `CREATE TABLE IF NOT EXISTS`, since the bot never reads them. `IWebCasinoStore` moves every token of a web game: taking tokens writes the bet in play in the same database transaction as the balance change, and paying or giving back deletes it in the transaction that moves the tokens, paying nothing when it is already gone. At start the casino gives back every bet no restored game holds.
+The web casino creates `casino_web_stakes` (the bets in play: `Game`, `UserId`, `Amount`, primary key `(Game, UserId)`, the game keyed `poker:<table>:<hand>`, `bjtable:<table>:<hand>`, `rps:<table>:<hand>`, `blackjack:<handId>` or `slots:<user>`) and `casino_web_games` (the saved games) at start with `CREATE TABLE IF NOT EXISTS`, since the bot never reads them. `IWebCasinoStore` moves every token of a web game: taking tokens writes the bet in play in the same database transaction as the balance change, and paying or giving back deletes it in the transaction that moves the tokens, paying nothing when it is already gone. At start the casino gives back every bet no restored game holds.
 
 Why: the casino must restart at any moment without losing a game or a token. Only the database outlives the process, and the bet in play is the money record a restore checks the saved game against. A debit that also writes a second table does not break D4: the balance still changes through the repository's single relative statement (`TryDebitTokens`, `AdjustTokens`), only now inside a transaction that also holds the stake row. Every move locks the stake row before the balance row, so two moves never wait on each other in a circle. The store keeps inline SQL for the casino's own two tables and reuses `ICasinoRepo` (an Insight interface with `[Sql]` attributes) for balances and history rows, since the repository is bound to the transaction and the casino tables are not the bot's schema to put in its repository interfaces.
 
@@ -81,3 +81,11 @@ A saved poker hand or blackjack hand in `casino_web_games` is its setup (seats a
 Why: the rules engines (`HoldemHand`, the bot's `Blackjack`) stay pure and unchanged, with no private field serialized and no second copy of the rules to keep in step; a replay that no longer matches (a rule change between deploys) fails loudly, and the restore then drops that game and gives its bets back. The deck and hole cards of running hands sit in the database, which Adminer users and backups can read, so they are encrypted with keys only the casino pod holds.
 
 Rejected: serializing the engines' internal state (couples the save format to private fields); plain JSON saves (anyone with database access could read the cards of a hand in play); no age limit on a restored poker hand (a hand saved more than 10 minutes before the restore is cancelled and its bets given back, since its players are long gone).
+
+## D11 The bot writes the member names the web casino shows
+
+`CasinoMemberSyncService` keeps each casino account's guild display name in `casino_users.DisplayName` (`NULL` once the member left), and the web casino only reads that column: for gift recipients, history titles, leaderboards. The bot adds the column at every start; a casino deployed first reads every name as unknown.
+
+Why: the web casino never holds the bot token (D5), and a member's Discord login only names that member, so the casino cannot look anyone else up. The bot already downloads every member and owns the schema.
+
+Rejected: giving the casino the bot token (a second process holding the bot's full rights); the casino adding the column itself (the bot owns every table but the casino's own, D9).
