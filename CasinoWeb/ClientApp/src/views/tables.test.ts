@@ -10,7 +10,7 @@ const row = (id: number, seatsTaken: number, handRunning = false): TableSummary 
 
 function setup() {
   const handlers = { onCreate: vi.fn(), onSit: vi.fn(), onWatch: vi.fn() };
-  const view = renderTables(handlers);
+  const view = renderTables('poker', handlers);
   document.body.append(view.element);
   return { handlers, view };
 }
@@ -61,6 +61,22 @@ describe('tables view', () => {
     expect(full.disabled).toBe(true);
     expect(full.textContent).toBe('Full');
     expect(view.element.querySelector('[data-table="1"] .table-info')!.textContent).toContain('hand running');
+  });
+
+  it('words the bet of a game with one bet per hand, for the stakes and the rows', () => {
+    const bet: Stakes = { bigBlind: 50, maxCommit: 100, minBalance: 50, smallBlind: 0 };
+    const handlers = { onCreate: vi.fn(), onSit: vi.fn(), onWatch: vi.fn() };
+    const view = renderTables('blackjack', handlers);
+    document.body.append(view.element);
+
+    view.update([{ handRunning: false, id: 3, kind: 'blackjack', maxSeats: 6, seatsTaken: 1, stakes: bet }], [bet], false);
+    view.element.querySelector('select')!.value = '50';
+    view.element.querySelector('form')!.requestSubmit();
+
+    expect(view.element.querySelector('label')!.textContent).toBe('Bet');
+    expect(view.element.querySelector('option')!.textContent).toBe('Bet 50 (needs 50 tokens to sit, up to 100 per hand with a double down)');
+    expect(view.element.querySelector('.table-info')!.textContent).toBe('Table 3 · Bet 50 · 1 of 6 seats taken · waiting for a hand');
+    expect(handlers.onCreate).toHaveBeenCalledWith(50);
   });
 
   it('disables every button while a call runs', () => {

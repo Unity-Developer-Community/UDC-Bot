@@ -1,10 +1,11 @@
-import type { Stakes, TableSummary } from '@/protocol';
+import type { Stakes, TableKind, TableSummary } from '@/protocol';
 
 import { h } from '@/dom';
 import { formatTokens } from '@/games/slots/slotsGame';
 
 export interface TablesHandlers {
-  onCreate: (bigBlind: number) => void;
+  /** The big blind of the stakes chosen, or the bet of a game with one bet per hand. */
+  onCreate: (stake: number) => void;
   onSit: (tableId: number) => void;
   onWatch: (tableId: number) => void;
 }
@@ -15,27 +16,32 @@ export interface TablesView {
   update: (tables: readonly TableSummary[], stakes: readonly Stakes[], busy: boolean) => void;
 }
 
-export function stakesLabel(stakes: Stakes): string {
-  return `Blinds ${formatTokens(stakes.smallBlind)}/${formatTokens(stakes.bigBlind)}`;
+/** The stakes in words: the blinds of poker, the bet of the games that have one bet per hand. */
+export function stakesLabel(kind: TableKind, stakes: Stakes): string {
+  return kind === 'poker' ? `Blinds ${formatTokens(stakes.smallBlind)}/${formatTokens(stakes.bigBlind)}` : `Bet ${formatTokens(stakes.bigBlind)}`;
 }
 
-function stakesHelp(stakes: Stakes): string {
-  return `${stakesLabel(stakes)} (needs ${formatTokens(stakes.minBalance)} tokens to sit, up to ${formatTokens(stakes.maxCommit)} per hand)`;
+function stakesHelp(kind: TableKind, stakes: Stakes): string {
+  const need = `needs ${formatTokens(stakes.minBalance)} tokens to sit`;
+  const most = kind === 'blackjack'
+    ? `up to ${formatTokens(stakes.maxCommit)} per hand with a double down`
+    : `up to ${formatTokens(stakes.maxCommit)} per hand`;
+  return `${stakesLabel(kind, stakes)} (${need}, ${most})`;
 }
 
 /**
- * The open poker tables with a form to open one. The form stays in place while the rows are rebuilt on every change,
+ * The open tables of one game with a form to open one. The form stays in place while the rows are rebuilt on every change,
  * so a stakes choice survives the list updating live.
  */
-export function renderTables(handlers: TablesHandlers): TablesView {
-  const select = h('select', { 'class': 'bet-input stakes-select', 'data-testid': 'stakes', 'id': 'poker-stakes', 'name': 'stakes' });
+export function renderTables(kind: TableKind, handlers: TablesHandlers): TablesView {
+  const select = h('select', { 'class': 'bet-input stakes-select', 'data-testid': 'stakes', 'id': `${kind}-stakes`, 'name': 'stakes' });
   const createButton = h('button', { 'class': 'button', 'data-testid': 'create', 'type': 'submit' }, 'Open a table');
-  const form = h('form', { class: 'bet' }, h('label', { for: 'poker-stakes' }, 'Stakes'), select, createButton);
+  const form = h('form', { class: 'bet' }, h('label', { for: `${kind}-stakes` }, kind === 'poker' ? 'Stakes' : 'Bet'), select, createButton);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const bigBlind = Number(select.value);
-    if (Number.isFinite(bigBlind) && bigBlind > 0)
-      handlers.onCreate(bigBlind);
+    const stake = Number(select.value);
+    if (Number.isFinite(stake) && stake > 0)
+      handlers.onCreate(stake);
   });
   const rows = h('ul', { class: 'tables', role: 'list' });
   const empty = h('p', { class: 'message' }, 'No table is open. Open one and wait for others to join.');
@@ -48,7 +54,7 @@ export function renderTables(handlers: TablesHandlers): TablesView {
     if (key !== shownStakes) {
       shownStakes = key;
       const chosen = select.value;
-      select.replaceChildren(...stakes.map(s => h('option', { value: String(s.bigBlind) }, stakesHelp(s))));
+      select.replaceChildren(...stakes.map(s => h('option', { value: String(s.bigBlind) }, stakesHelp(kind, s))));
       if (chosen)
         select.value = chosen;
     }
@@ -66,7 +72,7 @@ export function renderTables(handlers: TablesHandlers): TablesView {
       return h(
         'li',
         { 'class': 'table-row', 'data-table': String(table.id) },
-        h('span', { class: 'table-info' }, `Table ${table.id} · ${stakesLabel(table.stakes)} · ${table.seatsTaken} of ${table.maxSeats} seats taken · ${table.handRunning ? 'hand running' : 'waiting for a hand'}`),
+        h('span', { class: 'table-info' }, `Table ${table.id} · ${stakesLabel(kind, table.stakes)} · ${table.seatsTaken} of ${table.maxSeats} seats taken · ${table.handRunning ? 'hand running' : 'waiting for a hand'}`),
         h('span', { class: 'table-buttons' }, sit, watch),
       );
     }));

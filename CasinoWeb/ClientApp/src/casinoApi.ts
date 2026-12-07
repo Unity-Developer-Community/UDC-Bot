@@ -34,6 +34,11 @@ export class CasinoApi {
     return this.call('BlackjackAct', action);
   }
 
+  /** Acts at the blackjack table the member sits at; a double down takes a second bet first. */
+  async blackjackTableAct(action: BlackjackAction): Promise<TableCall> {
+    return this.call('BlackjackTableAct', action);
+  }
+
   async blackjackDeal(bet: number): Promise<BlackjackPlay> {
     return this.call('BlackjackDeal', bet);
   }

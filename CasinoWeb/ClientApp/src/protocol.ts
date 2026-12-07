@@ -199,8 +199,37 @@ export interface PokerHand {
   street: PokerStreet;
 }
 
+/** A seat's hand at a blackjack table. */
+export interface BlackjackTableSeat {
+  /** What the seat has at stake, doubled by a double down. */
+  bet: number;
+  blackjack: boolean;
+  busted: boolean;
+  cards: Card[];
+  /** Once the hand is over, the tokens credited back: twice the bet for a win, the bet for a tie, 0 for a loss. */
+  credited: number;
+  /** `win`, `tie` or `loss` once the hand is over. */
+  result: 'loss' | 'tie' | 'win' | null;
+  seat: number;
+  /** The seat has nothing more to do: it stood, doubled down or left. */
+  stood: boolean;
+  value: number;
+}
+
+export interface BlackjackTableHand {
+  /** The dealer's cards: only the first while the hand runs, the second stays face down until the dealer plays. */
+  dealer: Card[];
+  dealerValue: number;
+  /** The dealer has played and the hands are paid. */
+  finished: boolean;
+  /** What the viewer may do; `null` unless it is their turn. */
+  options: BlackjackAction[] | null;
+  seats: BlackjackTableSeat[];
+}
+
 export interface TableView {
   id: number;
+  blackjackHand: BlackjackTableHand | null;
   hand: PokerHand | null;
   handRunning: boolean;
   kind: TableKind;

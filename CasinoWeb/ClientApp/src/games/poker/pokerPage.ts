@@ -1,10 +1,12 @@
-import type { PokerApi, PokerStage, PokerViewState } from '@/games/poker/pokerGame';
+import type { PokerApi } from '@/games/poker/pokerGame';
+import type { TableStage, TableViewState } from '@/games/tables/tableGame';
 import type { PokerActionKind, TableView } from '@/protocol';
 
 import { h } from '@/dom';
 import { cardLabel } from '@/games/cards/cardText';
-import { PokerGame, resultLines, seatName, secondsLeft, TURN_SECONDS, whoseTurn } from '@/games/poker/pokerGame';
+import { PokerGame, resultLines } from '@/games/poker/pokerGame';
 import { formatTokens } from '@/games/slots/slotsGame';
+import { seatName, secondsLeft, TURN_SECONDS, whoseTurn } from '@/games/tables/tableGame';
 import { renderTables, stakesLabel } from '@/views/tables';
 
 export interface PokerScreen {
@@ -17,13 +19,13 @@ export interface PokerScreenDeps {
   onBack: () => void;
   onBalance: (balance: number) => void;
   /** Starts the table drawing. Replaceable in tests, where there is no canvas. */
-  mountStage?: (container: HTMLElement) => Promise<{ destroy: () => void; stage: PokerStage }>;
+  mountStage?: (container: HTMLElement) => Promise<{ destroy: () => void; stage: TableStage }>;
   /** Milliseconds, as `Date.now`; replaceable in tests. */
   now?: () => number;
 }
 
 /** Loads Phaser only when a table is opened, so the lobby stays light. */
-async function mountPhaserStage(container: HTMLElement): Promise<{ destroy: () => void; stage: PokerStage }> {
+async function mountPhaserStage(container: HTMLElement): Promise<{ destroy: () => void; stage: TableStage }> {
   const [{ default: Phaser }, { PokerScene }, { STAGE }] = await Promise.all([import('phaser'), import('@/games/poker/pokerScene'), import('@/games/poker/layout')]);
   return new Promise((resolve) => {
     let game: { destroy: (removeCanvas: boolean) => void } | undefined;
@@ -96,8 +98,8 @@ export function renderPokerScreen(deps: PokerScreenDeps): PokerScreen {
 
   const stageBox = h('div', { class: 'poker-stage' });
   // The canvas starts with the first table to draw. The controls work before it is up; what they ask it to draw waits for it.
-  let mounted: Promise<PokerStage> | undefined;
-  async function table(): Promise<PokerStage> {
+  let mounted: Promise<TableStage> | undefined;
+  async function table(): Promise<TableStage> {
     mounted ??= mountStage(stageBox).then((result) => {
       if (destroyed)
         result.destroy();
@@ -109,7 +111,7 @@ export function renderPokerScreen(deps: PokerScreenDeps): PokerScreen {
   }
   // A table that fails to load must not hold up the game: everything is also shown in words, so play goes on without it.
   const ignore = (): void => {};
-  const stage: PokerStage = {
+  const stage: TableStage = {
     show: (view) => {
       if (view || mounted)
         void table().then(s => destroyed || s.show(view)).catch(ignore);
@@ -123,7 +125,7 @@ export function renderPokerScreen(deps: PokerScreenDeps): PokerScreen {
   const leaveButton = h('button', { 'class': 'button secondary', 'data-testid': 'leave', 'type': 'button' }, 'Leave table');
   leaveButton.addEventListener('click', () => void game.leave());
 
-  const tables = renderTables({
+  const tables = renderTables('poker', {
     onCreate: bigBlind => void game.create(bigBlind),
     onSit: id => void game.sit(id),
     onWatch: id => void game.watch(id),
@@ -196,7 +198,7 @@ export function renderPokerScreen(deps: PokerScreenDeps): PokerScreen {
 
   let raiseKey = '';
 
-  function renderControls(state: Readonly<PokerViewState>, view: TableView): void {
+  function renderControls(state: Readonly<TableViewState>, view: TableView): void {
     const options = view.hand?.options;
     controls.hidden = options === null || options === undefined || view.turnSeat !== view.mySeat;
     if (controls.hidden || !options)
@@ -253,8 +255,8 @@ export function renderPokerScreen(deps: PokerScreenDeps): PokerScreen {
     seats.replaceChildren(...items);
   }
 
-  function renderTable(state: Readonly<PokerViewState>, view: TableView): void {
-    info.textContent = `Table ${view.id} · ${stakesLabel(view.stakes)}${view.mySeat === null ? ' · you are watching' : ''}`;
+  function renderTable(state: Readonly<TableViewState>, view: TableView): void {
+    info.textContent = `Table ${view.id} · ${stakesLabel('poker', view.stakes)}${view.mySeat === null ? ' · you are watching' : ''}`;
     const { hand } = view;
     board.textContent = hand
       ? `Board: ${hand.board.length > 0 ? hand.board.map(cardLabel).join(' ') : 'none yet'} · Pot: ${formatTokens(hand.pot)} tokens`
@@ -298,7 +300,7 @@ export function renderPokerScreen(deps: PokerScreenDeps): PokerScreen {
     }
   }
 
-  function render(state: Readonly<PokerViewState>): void {
+  function render(state: Readonly<TableViewState>): void {
     const { phase, view } = state;
     const atTable = phase === 'table' && view !== null;
     loading.hidden = phase !== 'loading' || state.message !== '';

@@ -5,7 +5,8 @@ import type { TableSummary, TableUpdate } from '@/protocol';
 
 import { CallRefusedError } from '@/casinoApi';
 import { finishedView, hand, hubState, ok, options, seat, STAKES, view } from '@/games/poker/fixtures';
-import { PokerGame, resultLines, secondsLeft, whoseTurn } from '@/games/poker/pokerGame';
+import { PokerGame, resultLines } from '@/games/poker/pokerGame';
+import { secondsLeft, whoseTurn } from '@/games/tables/tableGame';
 
 const summary: TableSummary = { handRunning: false, id: 7, kind: 'poker', maxSeats: 6, seatsTaken: 1, stakes: STAKES };
 

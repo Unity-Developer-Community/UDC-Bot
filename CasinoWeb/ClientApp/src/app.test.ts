@@ -31,7 +31,7 @@ describe('startApp', () => {
     expect(root.querySelector('[data-testid=balance]')?.textContent).toBe('12,345 tokens');
     expect(root.querySelector('.player-name b')).toBeNull();
     expect(root.querySelector('img.avatar')?.getAttribute('src')).toBe(me.avatarUrl);
-    expect([...root.querySelectorAll('.game h2')].map(e => e.textContent)).toEqual(['Slots', 'Blackjack', 'Poker']);
+    expect([...root.querySelectorAll('.game h2')].map(e => e.textContent)).toEqual(['Slots', 'Blackjack', 'Blackjack tables', 'Poker']);
   });
 
   it('shows the daily button only when the casino is open and there is a connection', async () => {
@@ -143,7 +143,7 @@ describe('startApp', () => {
   it('marks every game as coming soon while there is no connection to play over', async () => {
     const root = await render({ fetchFn: serve(200, me), pathname: '/' });
 
-    expect([...root.querySelectorAll('.game button')].map(b => b.textContent)).toEqual(['Coming soon', 'Coming soon', 'Coming soon']);
+    expect([...root.querySelectorAll('.game button')].map(b => b.textContent)).toEqual(['Coming soon', 'Coming soon', 'Coming soon', 'Coming soon']);
   });
 
   it('opens each game from the lobby and returns to it', async () => {
@@ -168,6 +168,49 @@ describe('startApp', () => {
     expect(root.querySelector('.game-screen h1')?.textContent).toBe('Blackjack');
     root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
     expect(root.querySelector('.lobby')).not.toBeNull();
+  });
+
+  describe('blackjack tables', () => {
+    const stakes = { bigBlind: 10, maxCommit: 20, minBalance: 10, smallBlind: 0 };
+    const state = (table: unknown) => ({ balance: 500, blackjack: { hand: null, minBet: 1 }, casinoEnabled: true, slots: {}, tables: { allowAiSeats: false, kinds: [{ kind: 'blackjack', stakes: [stakes] }], table } });
+    const seated = { blackjackHand: null, hand: null, handRunning: false, id: 4, kind: 'blackjack', maxSeats: 6, mySeat: 0, nextHandSecondsLeft: null, seats: [{ away: false, isAi: false, name: 'Ada', seat: 0 }], stakes, turnSeat: null, turnSecondsLeft: null };
+
+    function tablesConnection(table: unknown) {
+      return {
+        invoke: vi.fn(async (method: string) => Promise.resolve(method === 'GetState' ? state(table) : [])),
+        on: () => () => {},
+        onReconnected: () => () => {},
+        onSessionLost: () => () => {},
+        onStatus: () => () => {},
+        start: async () => Promise.resolve(),
+        status: 'connected',
+      } as unknown as CasinoConnection;
+    }
+
+    it('opens Blackjack tables from the lobby and returns to it', async () => {
+      const root = await render({ connection: tablesConnection(null), fetchFn: serve(200, me), pathname: '/' });
+
+      root.querySelector<HTMLButtonElement>('[data-game=blackjack-tables] button')!.click();
+      expect(root.querySelector('.game-screen h1')?.textContent).toBe('Blackjack tables');
+      await vi.waitFor(() => expect(root.querySelector('.tables-view')).not.toBeNull());
+      root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
+
+      expect(root.querySelector('.lobby')).not.toBeNull();
+    });
+
+    it('goes back to the blackjack table the member still sits at after a reload', async () => {
+      const root = await render({ connection: tablesConnection(seated), fetchFn: serve(200, me), pathname: '/' });
+
+      await vi.waitFor(() => expect(root.querySelector('.game-screen h1')?.textContent).toBe('Blackjack tables'));
+      await vi.waitFor(() => expect(root.querySelector('[data-testid=info]')?.textContent).toBe('Table 4 · Bet 10'));
+    });
+
+    it('leaves the lobby alone when the member sits at a table of a game with no screen yet', async () => {
+      const root = await render({ connection: tablesConnection({ ...seated, kind: 'rockPaperScissors' }), fetchFn: serve(200, me), pathname: '/' });
+
+      await vi.waitFor(() => expect(root.querySelector('.lobby')).not.toBeNull());
+      expect(root.querySelector('.game-screen')).toBeNull();
+    });
   });
 
   describe('token tools', () => {

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 
-import type { PokerStage } from '@/games/poker/pokerGame';
+import type { TableStage } from '@/games/tables/tableGame';
 import type { Card, PokerHand, PokerSeat, TableSeat, TableView } from '@/protocol';
 
 import { colorNumber, drawCard, themeToken } from '@/games/cards/cardDrawing';
@@ -20,11 +20,11 @@ const STREET_NAMES: Record<PokerHand['street'], string> = { flop: 'FLOP', preflo
  * decides nothing; every change of the view redraws the whole table. Whose turn it is shows as a thicker seat outline
  * and the words TO ACT, never by color alone.
  */
-export class PokerScene extends Phaser.Scene implements PokerStage {
+export class PokerScene extends Phaser.Scene implements TableStage {
   private layer!: Phaser.GameObjects.Container;
-  private readonly onReady: (stage: PokerStage) => void;
+  private readonly onReady: (stage: TableStage) => void;
 
-  constructor(onReady: (stage: PokerStage) => void) {
+  constructor(onReady: (stage: TableStage) => void) {
     super('poker');
     this.onReady = onReady;
   }

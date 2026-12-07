@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.8.
+Status: approved; next: #417.9.
 
 ## Goal
 
@@ -133,9 +133,13 @@ Needs you: nothing.
 
 Depends on: #417.6.
 
-- [ ] Lobby entry `Blackjack tables`, tables list by kind, table screen and scene, `Rules` section, reload resume; vitest; screenshots (AC8, AC9).
-- [ ] `docs/casino.md`, `docs/features.md`, `CasinoWeb/ClientApp/AGENTS.md`.
+- [x] Lobby entry `Blackjack tables`, tables list by kind, table screen and scene, `Rules` section, reload resume; vitest; screenshots (AC8, AC9).
+- [x] `docs/casino.md`, `docs/features.md`, `CasinoWeb/ClientApp/AGENTS.md`.
 
+Decided during the run: the user chose to keep a shared `TableGame` base class that `PokerGame` and `BlackjackTableGame` extend, with poker's controller moved into it (tables list, seating, pushes, reconnects, balance refresh, refusal words), and `#417.9` extends it too; the alternative is a copy of the controller per game; change it in `src/games/tables/tableGame.ts`.
+Decided during the run: the Blackjack tables list and table screen refuse a double down the balance cannot cover with the words `Your balance does not cover a second bet, so you cannot double down. Choose again.` (`refusalText` takes the game's kind), since poker's `your stake was lowered` is false where a bet never changes; the alternative is one wording for every game; change it in `games/tables/tableGame.ts`.
+Decided during the run: the Blackjack tables page reuses the poker page's layout and `.poker-*` styles and the poker seat geometry (`poker/layout.ts`), and the lobby entry (`blackjack-tables`, between Blackjack and Poker) opens it; the alternative is renaming those styles to a game-neutral name, which touches the poker page and its tests; change it in `style.css` and the two pages.
+Decided during the run: `renderTables(kind, handlers)` words the stakes per game: poker `Blinds 1/2`, the one-bet games `Bet 10` (select label `Bet`, option text `(needs 10 tokens to sit, up to 20 per hand with a double down)` for Blackjack); the alternative is one wording for every game; change it in `views/tables.ts`.
 Visible after: Blackjack tables playable locally, with AI seats.
 Needs you: nothing until #417.9.
 

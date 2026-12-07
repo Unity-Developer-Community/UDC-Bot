@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PokerApi, PokerStage } from '@/games/poker/pokerGame';
+import type { PokerApi } from '@/games/poker/pokerGame';
+import type { TableStage } from '@/games/tables/tableGame';
 import type { TableSummary, TableUpdate } from '@/protocol';
 
 import { finishedView, hand, hubState, ok, options, STAKES, view } from '@/games/poker/fixtures';
@@ -27,7 +28,7 @@ function setup(overrides: Partial<PokerApi> = {}, now = () => 1_000) {
     tableWatch: vi.fn(async () => Promise.resolve(ok(view({ mySeat: null, turnSeat: null })))),
     ...overrides,
   };
-  const stage: PokerStage = { show: vi.fn() };
+  const stage: TableStage = { show: vi.fn() };
   const mountStage = vi.fn(async () => Promise.resolve({ destroy: vi.fn(), stage }));
   const onBack = vi.fn();
   const screen = renderPokerScreen({ api, mountStage, now, onBack, onBalance: vi.fn() });

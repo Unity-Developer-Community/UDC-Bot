@@ -35,6 +35,7 @@ export function hand(overrides: Partial<PokerHand> = {}): PokerHand {
 /** Seat 0 is the viewer, seat 1 is Bob; a hand runs and it is the viewer's turn. */
 export function view(overrides: Partial<TableView> = {}): TableView {
   return {
+    blackjackHand: null,
     hand: hand({ options: options() }),
     handRunning: true,
     id: 7,
