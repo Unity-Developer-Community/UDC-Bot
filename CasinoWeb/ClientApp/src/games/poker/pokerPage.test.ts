@@ -52,6 +52,22 @@ describe('poker screen', () => {
     expect($<HTMLButtonElement>('[data-table="8"] [data-action=sit]').disabled).toBe(true);
   });
 
+  it('states the seats, the turn order, the 30 s turn and what a timeout and a leave do in its rules', async () => {
+    const { $, screen } = setup();
+    await vi.waitFor(() => expect(screen.element.querySelectorAll('.table-row')).toHaveLength(2));
+    const rules = $('.paytable');
+
+    expect(rules.querySelector('summary')?.textContent).toBe('Rules');
+    expect(rules.textContent).toContain('Seats: 6 per table');
+    expect(rules.textContent).toContain('Turn order: players act one after another in seat order');
+    expect(rules.textContent).toContain('You have 30 seconds per move');
+    expect(rules.textContent).toContain('On a timeout the server checks for you if it can, otherwise folds');
+    expect(rules.textContent).toContain('one seat per member across all tables');
+    expect(rules.textContent).toContain('Leaving the table during a hand folds your hand');
+    expect(rules.textContent).toContain('what you put in stays in the pot');
+    expect(rules.textContent).toContain('you need 10 big blinds to sit');
+  });
+
   it('opens a table with the chosen stakes and shows it, without drawing before there is a table', async () => {
     const { $, api, mountStage, screen } = setup();
     await vi.waitFor(() => expect($<HTMLSelectElement>('[data-testid=stakes]').options).toHaveLength(2));

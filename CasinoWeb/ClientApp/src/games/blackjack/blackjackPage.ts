@@ -55,9 +55,11 @@ function renderRules(): HTMLElement {
     h(
       'ul',
       {},
-      h('li', {}, 'Hit: take another card. Stand: keep your hand; the dealer then draws below 17, and on a soft 17.'),
-      h('li', {}, 'Double down: bet as much again, take exactly one more card, then stand.'),
-      h('li', {}, 'A win pays 2× your bet (a blackjack too), a tie gives your bet back, a bust or a loss keeps it.'),
+      h('li', {}, 'Hit: take another card. Stand: keep your hand; the dealer then plays.'),
+      h('li', {}, 'Double down: bet as much again, take exactly one more card, then stand. It needs a balance that covers the second bet.'),
+      h('li', {}, 'The dealer draws below 17 and also hits on a soft 17 (17 counting an ace as 11), then stands.'),
+      h('li', {}, 'A win pays 2× your bet (your bet back plus the same again), a tie gives your bet back, a bust or a loss keeps it.'),
+      h('li', {}, 'A natural (an ace and a ten-value card as your first two cards) pays 1:1 like any win, and wins even when the dealer has one too.'),
     ),
     h('p', {}, 'Your bet leaves your balance when the cards are dealt. A hand left alone for a few minutes stands on its own and is settled.'),
   );

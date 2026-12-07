@@ -63,6 +63,19 @@ describe('blackjack screen', () => {
     expect(action(screen.element, 'hit').closest<HTMLElement>('.spin-row')!.hidden).toBe(true);
   });
 
+  it('states the payouts, the double down and a dealer hitting soft 17 in its rules', async () => {
+    const { $ } = await setup();
+    const rules = $('.paytable');
+
+    expect(rules.querySelector('summary')?.textContent).toBe('Rules');
+    expect(rules.textContent).toContain('A win pays 2× your bet');
+    expect(rules.textContent).toContain('a tie gives your bet back');
+    expect(rules.textContent).toContain('A natural');
+    expect(rules.textContent).toContain('pays 1:1');
+    expect(rules.textContent).toContain('Double down: bet as much again, take exactly one more card, then stand');
+    expect(rules.textContent).toContain('hits on a soft 17');
+  });
+
   it('deals, repeats both hands in words and enables only the moves the server offers', async () => {
     const { $, api, screen } = await setup();
     await vi.waitFor(() => expect($('.controls').hidden).toBe(false));

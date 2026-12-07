@@ -41,11 +41,14 @@ function symbolName(symbol: string): string {
   return symbol.charAt(0).toUpperCase() + symbol.slice(1);
 }
 
-function renderPaytable(info: SlotsInfo): HTMLElement {
-  return h(
+/** The rules with the paytable; `jackpot` is the element showing the pot now, which the screen keeps current. */
+function renderRules(info: SlotsInfo, potTokens: number): { element: HTMLElement; jackpot: HTMLElement } {
+  const jackpot = h('strong', { 'data-testid': 'rules-jackpot' }, formatTokens(potTokens));
+  const element = h(
     'details',
     { class: 'paytable' },
-    h('summary', {}, 'Paytable and rules'),
+    h('summary', {}, 'Rules'),
+    h('p', {}, `Three reels, one payline in the middle. Bet ${info.minBet}–${info.maxBet} tokens. The paytable:`),
     h(
       'ul',
       {},
@@ -56,10 +59,12 @@ function renderPaytable(info: SlotsInfo): HTMLElement {
         line.isJackpot ? 'the jackpot (your bet ÷ 100 of the pot)' : `${line.multiplier}× your bet`,
       )),
     ),
-    h('p', {}, `Three reels, one payline in the middle. Bet ${info.minBet}–${info.maxBet} tokens. "+ any" means exactly two of that symbol anywhere on the line; other pairs pay nothing. 5% of every bet feeds the jackpot, shared by the whole server and never below 1,000 tokens.`),
-    h('p', {}, 'About 1 in 4 losing spins offers a hold: keep the reels you like and respin the others once, for free. The offer ends after 10 minutes or when you spin again.'),
+    h('p', {}, '"+ any" means exactly two of that symbol anywhere on the line; other pairs pay nothing.'),
+    h('p', {}, 'Jackpot: 5% of every bet feeds it, shared by the whole server and never below 1,000 tokens. Three diamonds win a share of it equal to your bet as a percent (a 100-token bet wins all of it). It holds ', jackpot, ' tokens now.'),
+    h('p', {}, 'Hold and respin: about 1 in 4 losing spins offers a hold. Keep the reels you like and respin the others once, for free. The offer ends after 10 minutes or when you spin again.'),
     h('p', {}, 'Symbol art: ', h('a', { href: ART_LICENSE_URL ?? '#', rel: 'noopener', target: '_blank' }, 'Microsoft Fluent Emoji (MIT license)'), '.'),
   );
+  return { element, jackpot };
 }
 
 /**
@@ -140,6 +145,7 @@ export function renderSlotsScreen(deps: SlotsScreenDeps): SlotsScreen {
 
   let presetsFor: SlotsInfo | null = null;
   let paytableFor: SlotsInfo | null = null;
+  let rulesJackpot: HTMLElement | null = null;
 
   function render(state: Readonly<SlotsViewState>): void {
     const { info } = state;
@@ -149,6 +155,8 @@ export function renderSlotsScreen(deps: SlotsScreenDeps): SlotsScreen {
     form.hidden = state.phase === 'loading' || state.phase === 'closed';
     stageBox.hidden = state.phase === 'closed';
     pot.textContent = formatTokens(state.potTokens);
+    if (rulesJackpot)
+      rulesJackpot.textContent = formatTokens(state.potTokens);
     message.textContent = state.phase === 'closed' ? 'The casino is closed right now. Come back later.' : state.message;
     message.dataset.error = String(state.messageIsError);
 
@@ -171,7 +179,9 @@ export function renderSlotsScreen(deps: SlotsScreenDeps): SlotsScreen {
       }
       if (paytableFor !== info) {
         paytableFor = info;
-        paytableBox.replaceChildren(renderPaytable(info));
+        const rules = renderRules(info, state.potTokens);
+        rulesJackpot = rules.jackpot;
+        paytableBox.replaceChildren(rules.element);
       }
     }
 

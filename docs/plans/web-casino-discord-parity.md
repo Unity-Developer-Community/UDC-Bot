@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.4.
+Status: approved; next: #417.5.
 
 ## Goal
 
@@ -86,7 +86,7 @@ Needs you: compare the web numbers with `/casino statistics` and `/casino leader
 
 ### #417.4 Rules in each game
 
-- [ ] Client: `Rules` sections for Slots, Blackjack and Poker; vitest (AC8).
+- [x] Client: `Rules` sections for Slots, Blackjack and Poker; vitest (AC8).
 
 Visible after: rules under each game.
 Needs you: read them (at the end).

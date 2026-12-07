@@ -50,11 +50,12 @@ function renderRules(): HTMLElement {
     h(
       'ul',
       {},
+      h('li', {}, 'Seats: 6 per table, and one seat per member across all tables. Pick a table whose blinds you can afford, or open a new one.'),
       h('li', {}, 'Blinds: two players post forced bets before the cards are dealt; the dealer button moves one seat each hand.'),
-      h('li', {}, 'Bet and raise amounts are the total you have in the pot for that round. A raise is at least as big as the previous one.'),
+      h('li', {}, 'Turn order: players act one after another in seat order. You can fold, check or call, and bet or raise: bet and raise amounts are the total you have in the pot for that round, and a raise is at least as big as the previous one.'),
       h('li', {}, 'Every blind, bet and call leaves your balance at once. You can put in at most 100 big blinds per hand, and you need 10 big blinds to sit.'),
-      h('li', {}, 'You have 30 seconds per move: the server checks for you if it can, otherwise folds. Two missed moves in a row stand you up.'),
-      h('li', {}, 'If you lose your connection, your seat is kept for 60 seconds; your moves still time out meanwhile.'),
+      h('li', {}, 'You have 30 seconds per move. On a timeout the server checks for you if it can, otherwise folds. After two missed moves in a row you stand up when the hand ends.'),
+      h('li', {}, 'Leaving the table during a hand folds your hand; what you put in stays in the pot. If you lose your connection, your seat is kept for 60 seconds and your moves still time out meanwhile.'),
     ),
   );
 }

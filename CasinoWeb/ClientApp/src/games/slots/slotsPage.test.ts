@@ -79,6 +79,26 @@ describe('slots screen', () => {
     expect($('.paytable').textContent).toContain('2× Cherry + any → 2× your bet');
   });
 
+  it('states the bet range, the jackpot share, the current jackpot and the hold and respin in its rules', async () => {
+    const { $ } = await setup();
+    const rules = $('.paytable');
+
+    expect(rules.querySelector('summary')?.textContent).toBe('Rules');
+    expect(rules.textContent).toContain('Bet 1–100 tokens');
+    expect(rules.textContent).toContain('5% of every bet feeds it');
+    expect(rules.textContent).toContain('a 100-token bet wins all of it');
+    expect(rules.textContent).toContain('It holds 1,234 tokens now.');
+    expect(rules.textContent).toContain('Keep the reels you like and respin the others once, for free');
+  });
+
+  it('keeps the jackpot in its rules current after a spin', async () => {
+    const { $ } = await setup();
+
+    $<HTMLButtonElement>('[data-testid=spin]').click();
+
+    await vi.waitFor(() => expect($('[data-testid=rules-jackpot]').textContent).toBe('1,235'));
+  });
+
   it('spins with the typed bet and shows the result and the new balance', async () => {
     const { $, api, onBalance } = await setup();
     $<HTMLInputElement>('[data-testid=bet]').value = '25';
