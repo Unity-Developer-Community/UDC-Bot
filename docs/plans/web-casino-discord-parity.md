@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.1.
+Status: approved; next: #417.2.
 
 ## Goal
 
@@ -46,9 +46,11 @@ A member never has to go back to Discord for a casino feature: the web casino al
 
 ### #417.1 Member names
 
-- [ ] `casino_users.DisplayName` column, `ICasinoMemberSource`, `CasinoMemberSyncService` resolved in `Ready`, `ICasinoRepo` name writes and reads; unit tests (AC1).
-- [ ] `docs/casino.md`: the name column and why the bot writes it.
+- [x] `casino_users.DisplayName` column, `ICasinoMemberSource`, `CasinoMemberSyncService` resolved in `Ready`, `ICasinoRepo` name writes and reads; unit tests (AC1).
+- [x] `docs/casino.md`: the name column and why the bot writes it.
 
+Decided during the run: `CasinoMemberSyncService` is resolved in `Ready` whatever `Casino.Enabled` says, because the web casino reads the names even when the bot's own casino commands are off; the alternative is resolving it only under `if (_settings.Casino.Enabled)` like the slots warm-up; change it in `Program.cs`.
+Decided during the run: a failed row write is logged to the console and file only, and so is the first failed pass (it can be the first pass racing the column's creation at start); the second failed pass in a row is also posted once to the log channel, and the count resets on a success, because a database that stays down must reach the moderators without a warning every 10 minutes; the alternative is console and file only; change it in `CasinoMemberSyncService.SyncAll`.
 Visible after: nothing: names are read from #417.2 on.
 Needs you: nothing.
 

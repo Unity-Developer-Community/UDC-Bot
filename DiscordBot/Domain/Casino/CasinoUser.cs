@@ -10,6 +10,12 @@ public class CasinoUser
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime LastDailyReward { get; set; }
+
+    /// <summary>
+    /// The member's current display name, written by the bot (<c>CasinoMemberSyncService</c>) so the web casino, which has no
+    /// bot token, can show it. <c>null</c> when not known yet or when the member left the guild.
+    /// </summary>
+    public string? DisplayName { get; set; }
 }
 
 public class TokenTransaction
@@ -120,6 +126,16 @@ public static class CasinoProps
     public const string CreatedAt = nameof(CasinoUser.CreatedAt);
     public const string UpdatedAt = nameof(CasinoUser.UpdatedAt);
     public const string LastDailyReward = nameof(CasinoUser.LastDailyReward);
+    public const string DisplayName = nameof(CasinoUser.DisplayName);
+
+    /// <summary>
+    /// Runs at every start, independently of the casino tables' creation (which only happens when <c>casino_users</c> is
+    /// missing). Idempotent; existing rows keep every value and get a name at the first member sync.
+    /// </summary>
+    public static readonly string[] EnsureStatements =
+    [
+        $"ALTER TABLE IF EXISTS {CasinoTableName} ADD COLUMN IF NOT EXISTS {DisplayName} text",
+    ];
 
     // TokenTransaction properties
     public const string TransactionId = nameof(TokenTransaction.Id);

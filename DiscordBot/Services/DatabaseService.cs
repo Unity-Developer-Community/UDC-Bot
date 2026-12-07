@@ -208,6 +208,18 @@ public class DatabaseService : ICasinoDatabase
                     $"[{ServiceName}] Couldn't create the slots jackpot table.\n{e}",
                     ExtendedLogSeverity.Critical);
             }
+
+            try
+            {
+                foreach (var statement in CasinoProps.EnsureStatements)
+                    c.ExecuteSql(statement);
+            }
+            catch (Exception e)
+            {
+                await _logging.LogAction(
+                    $"[{ServiceName}] Couldn't add the casino member name column.\n{e}",
+                    ExtendedLogSeverity.Critical);
+            }
         });
     }
 

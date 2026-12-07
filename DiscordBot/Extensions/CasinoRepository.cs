@@ -63,6 +63,17 @@ public interface ICasinoRepo
     [Sql($"UPDATE {CasinoProps.CasinoTableName} SET {CasinoProps.Tokens} = {CasinoProps.Tokens} + @reward, {CasinoProps.UpdatedAt} = @now, {CasinoProps.LastDailyReward} = @now WHERE {CasinoProps.UserID} = @userId AND {CasinoProps.LastDailyReward} <= @eligibleBefore RETURNING {CasinoProps.Tokens}")]
     Task<long?> ClaimDailyReward(string userId, long reward, DateTime now, DateTime eligibleBefore);
 
+    // Member names: the bot is the only writer, the web casino only reads them (see CasinoMemberSyncService).
+
+    /// <summary>Every account with only its <c>UserID</c> and <c>DisplayName</c> filled in, for the member sync.</summary>
+    [Sql($"SELECT {CasinoProps.UserID}, {CasinoProps.DisplayName} FROM {CasinoProps.CasinoTableName}")]
+    Task<IList<CasinoUser>> GetCasinoUserNames();
+
+    /// <summary>Sets the name of one account, <c>null</c> when the member left. Changes nothing when the account does not exist
+    /// or already has that name, so a role change on a member writes no row.</summary>
+    [Sql($"UPDATE {CasinoProps.CasinoTableName} SET {CasinoProps.DisplayName} = @displayName WHERE {CasinoProps.UserID} = @userId AND {CasinoProps.DisplayName} IS DISTINCT FROM @displayName")]
+    Task SetDisplayName(string userId, string? displayName);
+
     [Sql($"DELETE FROM {CasinoProps.CasinoTableName} WHERE {CasinoProps.UserID} = @userId")]
     Task DeleteCasinoUser(string userId);
 

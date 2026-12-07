@@ -103,6 +103,7 @@ public class Program
             _services.GetRequiredService<MikuService>();
             _services.GetRequiredService<KarmaResetService>();
             _services.GetRequiredService<MemoryLogService>();
+            _services.GetRequiredService<CasinoMemberSyncService>();
 
             // The first slots render loads the art and builds the palette (about 2.7 s): do it now, not on a player's first spin.
             if (_settings.Casino.Enabled)
@@ -181,6 +182,8 @@ public class Program
             .AddSingleton<BirthdayAnnouncementService>()
             .AddSingleton<BadgeService>()
             .AddSingleton<CasinoService>()
+            .AddSingleton<ICasinoMemberSource, GuildCasinoMemberSource>()
+            .AddSingleton<CasinoMemberSyncService>()
             .AddSingleton<TransactionFormatter>()
             .AddSingleton<GameService>()
             .AddSingleton<SlotsRenderer>()

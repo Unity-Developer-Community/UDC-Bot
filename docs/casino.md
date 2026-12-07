@@ -173,6 +173,14 @@ Five-card draw: each player is dealt five cards, may replace some once, and the 
 - **Transaction logging**: Audit trail for all token movements
 - **Statistics tracking**: Game results and player performance data
 
+#### Member names
+
+`casino_users.DisplayName` (`text`, `NULL` when unknown or when the member left the guild) holds each account's current display name. The web casino has no bot token and cannot look members up, so the bot writes the names where the casino already reads balances, and the casino only reads them; the bot is the only writer.
+
+- **Column.** `DatabaseService` adds it at every start with `CasinoProps.EnsureStatements` (`ALTER TABLE IF EXISTS ... ADD COLUMN IF NOT EXISTS`), independently of the casino tables' creation. Existing rows keep every value. The casino never alters tables, so a casino deployed before the bot has no column yet: it reads names as unknown until the bot has started once.
+- **Sync.** `CasinoMemberSyncService` (resolved in `Ready`) reads the guild through `ICasinoMemberSource` (`GuildCasinoMemberSource` in production, a fake in tests). A full pass over `casino_users` runs at start and every 10 minutes: it names new accounts, picks up renames and heals missed gateway events. A join, leave or rename also updates its row at once. A name is emptied only when the guild is connected and `HasAllMembers`, since a member missing from an incomplete cache may only not be downloaded yet.
+- **Reset.** `ResetAllCasinoData` deletes the accounts and their names; an account created afterwards is named by the next pass.
+
 ## Slots
 
 A solo three-reel slot machine with one payline and a jackpot shared by the whole server. Players run `/casino slots spin bet:<1-100>` and get a private reply with an animated GIF of the reels stopping, then buttons to spin again. `/casino slots info` shows the paytable, the rules and the current jackpot.

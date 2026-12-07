@@ -123,6 +123,8 @@ public sealed class FakeCasinoRepo : ICasinoRepo
         user.LastDailyReward = now;
         return Task.FromResult<long?>(user.Tokens);
     }
+    public Task<IList<CasinoUser>> GetCasinoUserNames() => throw new NotSupportedException();
+    public Task SetDisplayName(string userId, string? displayName) => throw new NotSupportedException();
     public Task DeleteCasinoUser(string userId) => throw new NotSupportedException();
     public Task ClearAllCasinoUsers() => throw new NotSupportedException();
     public Task<IList<TokenTransaction>> GetUserTransactionHistory(string userId, int limit) => throw new NotSupportedException();
