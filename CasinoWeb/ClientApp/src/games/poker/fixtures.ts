@@ -38,6 +38,7 @@ export function view(overrides: Partial<TableView> = {}): TableView {
     hand: hand({ options: options() }),
     handRunning: true,
     id: 7,
+    kind: 'poker',
     maxSeats: 6,
     mySeat: 0,
     nextHandSecondsLeft: null,
@@ -92,8 +93,8 @@ export function hubState(overrides: Partial<HubState> = {}): HubState {
     balance: 500,
     blackjack: { hand: null, minBet: 1 },
     casinoEnabled: true,
-    poker: { allowAiSeats: false, stakes: [STAKES], table: null },
     slots: { maxBet: 100, minBet: 1, paytable: [], potTokens: 0, reels: [] },
+    tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: null },
     ...overrides,
   };
 }

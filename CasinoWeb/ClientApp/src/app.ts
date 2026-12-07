@@ -163,7 +163,7 @@ export async function startApp(root: HTMLElement, deps: AppDeps = {}): Promise<v
           return;
         try {
           const state = await api.getState();
-          if (state.poker.table && inLobby())
+          if (state.tables.table?.kind === 'poker' && inLobby())
             openGame('poker');
         }
         catch {

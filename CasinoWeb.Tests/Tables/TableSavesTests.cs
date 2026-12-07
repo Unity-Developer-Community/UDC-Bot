@@ -43,7 +43,7 @@ public sealed class TableSavesTests
         var ledger = new TableLedger(new CasinoService(_database, _logging, _settings), _store, _logging);
         _tables = new TableService(
             ledger, _saves, _settings, Options.Create(_host), _clock, _logging, new PresenceTracker(), _notifier,
-            stakes => new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()));
+            (_, stakes) => new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()));
     }
 
     private long BalanceOf(ulong user) => _database.Repo.Users[user.ToString()].Tokens;
@@ -58,7 +58,7 @@ public sealed class TableSavesTests
     private async Task StartHeadsUpHandAsync(string annName = "Ann")
     {
         _decks.Enqueue(HoldemTestKit.Deck(0, 2, null, "2h 7s 9h Js 3d"));
-        Assert.True((await _tables.CreateAsync(Ann, annName, 10)).Ok);
+        Assert.True((await _tables.CreateAsync(Ann, annName, TableGameKind.Poker, 10)).Ok);
         Assert.True((await _tables.SitAsync(Bob, "Bob", 1, null)).Ok);
         await _tables.TickAsync();
         Assert.True(Saved().Hand is { Finished: false });
@@ -67,7 +67,7 @@ public sealed class TableSavesTests
     [Fact]
     public async Task Creating_a_table_saves_it_with_its_seats_and_stakes()
     {
-        await _tables.CreateAsync(Ann, "Ann", 10);
+        await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
 
         var table = Saved();
         Assert.Equal((1, new TableStakes(5, 10), 0, 0), (table.Id, table.Stakes, table.HandNumber, table.AiCount));
@@ -81,7 +81,7 @@ public sealed class TableSavesTests
     public async Task The_snapshot_holds_the_running_hand_with_a_player_who_left_and_an_ai_seat()
     {
         _decks.Enqueue(HoldemTestKit.Deck(0, 3, null, "2h 7s 9h Js 3d"));
-        await _tables.CreateAsync(Ann, "Ann", 10);
+        await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
         await _tables.SitAsync(Bob, "Bob", 1, null);
         await _tables.AddAiAsync(Ann);
         await _tables.TickAsync();
@@ -161,7 +161,7 @@ public sealed class TableSavesTests
     [Fact]
     public async Task A_closed_table_deletes_its_row()
     {
-        await _tables.CreateAsync(Ann, "Ann", 10);
+        await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
         await _tables.SitAsync(Bob, "Bob", 1, null);
         Assert.True(_store.Games.ContainsKey(Key));
 
@@ -278,7 +278,7 @@ public sealed class TableSavesTests
     [Fact]
     public async Task A_failed_delete_of_a_closed_tables_row_is_retried_on_each_tick_until_it_works()
     {
-        await _tables.CreateAsync(Ann, "Ann", 10);
+        await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
         await _tables.SitAsync(Bob, "Bob", 1, null);
         _store.FailDeletes = true;
 

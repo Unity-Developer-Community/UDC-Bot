@@ -70,7 +70,7 @@ internal sealed class Casino
         var ledger = new TableLedger(casinoService, storage.Store, storage.Logging);
         Tables = new TableService(
             ledger, Saves, storage.Settings, Options.Create(storage.Host), storage.Clock, storage.Logging, new PresenceTracker(), Notifier,
-            stakes => new PokerTableGame(stakes, () => storage.Decks.Count > 0 ? storage.Decks.Dequeue() : HoldemDeck.Shuffled()));
+            (_, stakes) => new PokerTableGame(stakes, () => storage.Decks.Count > 0 ? storage.Decks.Dequeue() : HoldemDeck.Shuffled()));
         Blackjack = new WebBlackjackService(
             casinoService, storage.Store, Saves, storage.Settings, storage.Logging, storage.Clock,
             () => storage.BlackjackDecks.TryDequeue(out var cards) ? new RiggedBlackjack(cards) : new Blackjack());

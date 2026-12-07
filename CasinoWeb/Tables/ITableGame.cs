@@ -9,7 +9,12 @@ public interface ITableGame
     /// <summary>The game name recorded on each player's transaction.</summary>
     string Name { get; }
 
+    TableGameKind Kind { get; }
+
     int MaxSeats { get; }
+
+    /// <summary>How many players a hand needs; the table deals no hand with fewer seats in.</summary>
+    int MinPlayers { get; }
 
     /// <summary>The balance a player needs to sit and to be dealt into a hand.</summary>
     long MinBalance { get; }

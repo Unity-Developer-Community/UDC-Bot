@@ -1,3 +1,5 @@
+using CasinoWeb.Tables;
+
 namespace CasinoWeb.Data;
 
 /// <summary>Tokens the casino holds for one player's game: taken from the balance, not yet paid out or given back.</summary>
@@ -7,7 +9,8 @@ public sealed record Stake(string Game, string UserId, long Amount);
 /// <summary>The keys of the bets in play. Each names one game of one player, so a money step can be replayed without paying twice.</summary>
 public static class StakeKeys
 {
-    public static string Poker(int tableId, int handNumber) => $"poker:{tableId}:{handNumber}";
+    /// <summary>One table's hand: <c>poker:&lt;table&gt;:&lt;hand&gt;</c>, <c>bjtable:…</c> or <c>rps:…</c> by game.</summary>
+    public static string Table(TableGameKind kind, int tableId, int handNumber) => $"{TableKinds.KeyPrefix(kind)}:{tableId}:{handNumber}";
 
     public static string Blackjack(Guid handId) => $"blackjack:{handId}";
 
@@ -17,16 +20,27 @@ public static class StakeKeys
 /// <summary>The keys of the saved games (<c>casino_web_games</c>): one row per game, rewritten as it changes.</summary>
 public static class GameKeys
 {
-    /// <summary>One row per table; the hand inside it is identified by its hand number.</summary>
-    public static string Poker(int tableId) => $"poker:{tableId}";
+    /// <summary>One row per table (<c>poker:&lt;table&gt;</c>, <c>bjtable:…</c> or <c>rps:…</c> by game); the hand inside it is identified by its hand number.</summary>
+    public static string Table(TableGameKind kind, int tableId) => $"{TableKinds.KeyPrefix(kind)}:{tableId}";
 
-    /// <summary>The table id of a <see cref="Poker"/> key; <c>false</c> for any other key.</summary>
-    public static bool TryParsePoker(string game, out int tableId)
+    /// <summary>The game and table id of a <see cref="Table"/> key; <c>false</c> for any other key.</summary>
+    public static bool TryParseTable(string game, out TableGameKind kind, out int tableId)
     {
+        foreach (var candidate in Enum.GetValues<TableGameKind>())
+        {
+            var prefix = $"{TableKinds.KeyPrefix(candidate)}:";
+            if (game.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(game.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out tableId)
+                && Table(candidate, tableId) == game)
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        kind = default;
         tableId = 0;
-        return game.StartsWith("poker:", StringComparison.Ordinal)
-            && int.TryParse(game.AsSpan("poker:".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out tableId)
-            && Poker(tableId) == game;
+        return false;
     }
 
     /// <summary>One row per open blackjack hand, the same key as the hand's bet in play (<see cref="StakeKeys.Blackjack"/>).</summary>

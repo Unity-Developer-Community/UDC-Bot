@@ -58,7 +58,7 @@ public static class HubSetup
         return services;
     }
 
-    /// <summary>The poker tables; they push to the browsers through <see cref="HubTableNotifier"/>.</summary>
+    /// <summary>The tables of every game; they push to the browsers through <see cref="HubTableNotifier"/>.</summary>
     private static IServiceCollection AddCasinoTables(this IServiceCollection services)
     {
         services.AddSingleton<PresenceTracker>();
@@ -66,7 +66,11 @@ public static class HubSetup
         services.AddSingleton<TableLedger>();
         services.AddSingleton<ITableNotifier, HubTableNotifier>();
         // A fresh game per table; the tests replace it to deal fixed cards.
-        services.AddSingleton<Func<TableStakes, ITableGame>>(_ => stakes => new PokerTableGame(stakes));
+        services.AddSingleton<Func<TableGameKind, TableStakes, ITableGame>>(_ => (kind, stakes) => kind switch
+        {
+            TableGameKind.Poker => new PokerTableGame(stakes),
+            _ => throw new NotSupportedException($"There is no table game for {kind}"),
+        });
         services.AddSingleton<TableService>();
         services.AddHostedService<TablesSweeper>();
         return services;

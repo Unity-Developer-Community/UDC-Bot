@@ -52,9 +52,9 @@ public sealed class CasinoHub(
     public async Task<HubState> GetState()
     {
         // The seated table is sent even while the casino is closed, so a reload can still offer to leave it.
-        var poker = PokerInfo.Create(tables.AllowAiSeats, await tables.GetSeatedViewAsync(UserId));
+        var tableInfo = TablesInfo.Create(tables.AllowAiSeats, await tables.GetSeatedViewAsync(UserId));
         if (!settings.Casino.Enabled)
-            return new HubState(false, 0, SlotsInfo.Create(0), new BlackjackInfo(WebBlackjackService.MinBet, null), poker);
+            return new HubState(false, 0, SlotsInfo.Create(0), new BlackjackInfo(WebBlackjackService.MinBet, null), tableInfo);
 
         var user = await casino.GetOrCreateCasinoUser(UserId.ToString());
         var hand = await blackjack.GetOpenHandAsync(UserId, user.Tokens);
@@ -63,7 +63,7 @@ public sealed class CasinoHub(
             user.Tokens,
             SlotsInfo.Create(await slots.GetPotHundredths()),
             new BlackjackInfo(WebBlackjackService.MinBet, hand is null ? null : BlackjackHandDto.From(hand)),
-            poker);
+            tableInfo);
     }
 
     [GameAction]
@@ -155,14 +155,18 @@ public sealed class CasinoHub(
 
     #endregion
 
-    #region Poker tables
+    #region Tables
 
     [GameAction]
     public IReadOnlyList<TableSummaryDto> TablesList() => [.. tables.List().Select(TableSummaryDto.From)];
 
-    /// <param name="bigBlind">The big blind of one of the stakes presets in <see cref="PokerInfo.Stakes"/>.</param>
+    /// <param name="kind">The game: <c>poker</c>, <c>blackjack</c> or <c>rockPaperScissors</c>.</param>
+    /// <param name="stake">The big blind (poker) or bet of one of the presets of the game in <see cref="TablesInfo.Kinds"/>.</param>
     [GameAction]
-    public async Task<TableCallDto> TableCreate(long bigBlind) => TableCallDto.From(await tables.CreateAsync(UserId, DisplayName, bigBlind));
+    public async Task<TableCallDto> TableCreate(string kind, long stake) =>
+        TableCallDto.From(TableWire.TryParse<TableGameKind>(kind, out var game)
+            ? await tables.CreateAsync(UserId, DisplayName, game, stake)
+            : new TableResult(TableStatus.BadStakes));
 
     /// <summary>Follows a table with public information only; the answer and the pushes show no hole cards but the showdown's.</summary>
     public async Task<TableCallDto> TableWatch(int tableId) => TableCallDto.From(await tables.WatchAsync(UserId, tableId));

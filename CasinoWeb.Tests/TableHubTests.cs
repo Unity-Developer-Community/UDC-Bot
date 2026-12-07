@@ -111,7 +111,7 @@ public sealed class TableHubTests : IAsyncDisposable
         var ann = await ConnectAsync(Ann);
         var bob = await ConnectAsync(Bob);
         RigDeck();
-        Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableCreate), BigBlind)).Status);
+        Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind)).Status);
         Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableSit), 1, (int?)null)).Status);
         await TickAsync();
         await UpdateWhereAsync(ann, view => view.HandRunning);
@@ -122,7 +122,7 @@ public sealed class TableHubTests : IAsyncDisposable
     /// <summary>Both players check or call until the hand is over.</summary>
     private async Task CheckDownAsync(Player ann, Player bob)
     {
-        var view = (await ann.State()).Poker.Table!;
+        var view = (await ann.State()).Tables.Table!;
         while (view.HandRunning)
         {
             var actor = view.TurnSeat == 0 ? ann : bob;
@@ -144,13 +144,14 @@ public sealed class TableHubTests : IAsyncDisposable
         var bob = await ConnectAsync(Bob);
         Assert.Empty(await ann.InvokeAsync<TableSummaryDto[]>(nameof(CasinoHub.TablesList)));
 
-        var created = await bob.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        var created = await bob.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
 
         Assert.Equal("ok", created.Status);
         Assert.Equal(0, created.View!.MySeat);
         Assert.Equal(new StakesDto(5, 10, 100, 1000), created.View.Stakes);
         var opened = Assert.Single(await ListWhereAsync(ann, rows => rows.Length == 1));
-        Assert.Equal(new TableSummaryDto(1, new StakesDto(5, 10, 100, 1000), 1, 6, false), opened);
+        Assert.Equal(new TableSummaryDto(1, "poker", new StakesDto(5, 10, 100, 1000), 1, 6, false), opened);
+        Assert.Equal("poker", created.View.Kind);
 
         Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableSit), 1, (int?)null)).Status);
         Assert.Equal(2, Assert.Single(await ListWhereAsync(bob, rows => rows is [{ SeatsTaken: 2 }])).SeatsTaken);
@@ -168,18 +169,20 @@ public sealed class TableHubTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_state_carries_the_stakes_presets_and_the_table_the_member_sits_at()
+    public async Task The_state_carries_the_stakes_presets_per_game_and_the_table_the_member_sits_at()
     {
         var ann = await ConnectAsync(Ann);
-        var before = (await ann.State()).Poker;
-        Assert.Equal([new StakesDto(1, 2, 20, 200), new StakesDto(5, 10, 100, 1000), new StakesDto(25, 50, 500, 5000)], before.Stakes);
+        var before = (await ann.State()).Tables;
+        var poker = Assert.Single(before.Kinds);
+        Assert.Equal("poker", poker.Kind);
+        Assert.Equal([new StakesDto(1, 2, 20, 200), new StakesDto(5, 10, 100, 1000), new StakesDto(25, 50, 500, 5000)], poker.Stakes);
         Assert.False(before.AllowAiSeats);
         Assert.Null(before.Table);
 
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
 
-        var table = (await ann.State()).Poker.Table!;
-        Assert.Equal(1, table.Id);
+        var table = (await ann.State()).Tables.Table!;
+        Assert.Equal((1, "poker"), (table.Id, table.Kind));
         Assert.Equal(0, table.MySeat);
         Assert.Equal("Player 1001", Assert.Single(table.Seats).Name);
     }
@@ -190,12 +193,20 @@ public sealed class TableHubTests : IAsyncDisposable
         var ann = await ConnectAsync(Ann);
         var bob = await ConnectAsync(Bob);
 
-        Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), 7L)).Status);
+        Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", 7L)).Status);
+        // A game that is not offered (no presets), a game that does not exist, a number in place of a name, a list and padded names.
+        foreach (var kind in new[] { "blackjack", "rockPaperScissors", "roulette", "1", "poker,blackjack", " poker", "poker ", "" })
+        {
+            Pace();
+            Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), kind, BigBlind)).Status);
+        }
+
+        Pace();
         Assert.Equal("noSuchTable", (await ann.Call(nameof(CasinoHub.TableSit), 9, (int?)null)).Status);
         Assert.Equal("notSeated", (await ann.Call(nameof(CasinoHub.TableLeave))).Status);
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
         Pace();
-        Assert.Equal("alreadySeated", (await ann.Call(nameof(CasinoHub.TableCreate), BigBlind)).Status);
+        Assert.Equal("alreadySeated", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind)).Status);
         Assert.Equal("seatTaken", (await bob.Call(nameof(CasinoHub.TableSit), 1, 0)).Status);
         Assert.Equal("noSuchSeat", (await bob.Call(nameof(CasinoHub.TableSit), 1, 6)).Status);
         _factory.Database.Repo.Users[Bob] = new DiscordBot.Domain.CasinoUser { UserID = Bob, Tokens = 99 };
@@ -213,7 +224,7 @@ public sealed class TableHubTests : IAsyncDisposable
         var bob = await ConnectAsync(Bob);
         var cid = await ConnectAsync(Cid);
         RigDeck();
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
         var watched = await cid.Call(nameof(CasinoHub.TableWatch), 1);
         Assert.Equal("ok", watched.Status);
         Assert.Null(watched.View!.MySeat);
@@ -309,7 +320,7 @@ public sealed class TableHubTests : IAsyncDisposable
         await TickAsync(TimeSpan.FromSeconds(20)); // her turn would time out at 30 s
 
         await OpenAsync(ann);
-        var table = (await ann.State()).Poker.Table!;
+        var table = (await ann.State()).Tables.Table!;
 
         Assert.Equal(0, table.MySeat);
         Assert.All(table.Seats, seat => Assert.False(seat.Away));
@@ -332,7 +343,7 @@ public sealed class TableHubTests : IAsyncDisposable
         Assert.Equal([1], over.Seats.Select(s => s.Seat));
         await OpenAsync(ann);
         var state = await ann.State();
-        Assert.Null(state.Poker.Table);
+        Assert.Null(state.Tables.Table);
         Assert.Equal(995, state.Balance);
         Assert.Equal(1005, (await bob.State()).Balance);
     }
@@ -347,7 +358,7 @@ public sealed class TableHubTests : IAsyncDisposable
         await firstConnection.StopAsync();
         await TickAsync(TimeSpan.FromSeconds(61));
 
-        var table = (await ann.State()).Poker.Table!;
+        var table = (await ann.State()).Tables.Table!;
         Assert.Equal(0, table.MySeat);
         Assert.All(table.Seats, seat => Assert.False(seat.Away));
         Assert.DoesNotContain(bob.Updates.ToArray(), u => u.View is { } view && view.Seats.Any(s => s.Away));
@@ -362,15 +373,15 @@ public sealed class TableHubTests : IAsyncDisposable
     {
         _factory.AllowAiSeats = true;
         var ann = await ConnectAsync(Ann);
-        Assert.True((await ann.State()).Poker.AllowAiSeats);
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        Assert.True((await ann.State()).Tables.AllowAiSeats);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
 
         var added = await ann.Call(nameof(CasinoHub.TableAddAi));
 
         Assert.Equal("ok", added.Status);
         Assert.Equal([("Player 1001", false), ("AI 1", true)], added.View!.Seats.Select(s => (s.Name, s.IsAi)));
         await TickAsync();
-        Assert.True((await ann.State()).Poker.Table!.HandRunning);
+        Assert.True((await ann.State()).Tables.Table!.HandRunning);
         Assert.Equal(995, Assert.Single(_factory.Database.Repo.Users).Value.Tokens);
 
         Pace();
@@ -385,12 +396,12 @@ public sealed class TableHubTests : IAsyncDisposable
     public async Task When_not_allowed_the_hub_refuses_AI_seats()
     {
         var ann = await ConnectAsync(Ann);
-        Assert.False((await ann.State()).Poker.AllowAiSeats);
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        Assert.False((await ann.State()).Tables.AllowAiSeats);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
 
         Assert.Equal("aiNotAllowed", (await ann.Call(nameof(CasinoHub.TableAddAi))).Status);
         Assert.Equal("aiNotAllowed", (await ann.Call(nameof(CasinoHub.TableRemoveAi))).Status);
-        Assert.Single((await ann.State()).Poker.Table!.Seats);
+        Assert.Single((await ann.State()).Tables.Table!.Seats);
     }
 
     #endregion
@@ -406,18 +417,18 @@ public sealed class TableHubTests : IAsyncDisposable
 
         Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => ann.Act("check")));
         Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => cid.InvokeAsync<TableSummaryDto[]>(nameof(CasinoHub.TablesList))));
-        Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => cid.Call(nameof(CasinoHub.TableCreate), BigBlind)));
+        Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => cid.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind)));
         Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => cid.Call(nameof(CasinoHub.TableSit), 1, (int?)null)));
         Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => ann.Call(nameof(CasinoHub.TableAddAi))));
         Assert.Contains(HubErrors.CasinoClosed, await RefusalAsync(() => ann.Call(nameof(CasinoHub.TableRemoveAi))));
 
         var state = await bob.State();
         Assert.False(state.CasinoEnabled);
-        Assert.Equal(1, state.Poker.Table!.Id);
+        Assert.Equal(1, state.Tables.Table!.Id);
         Assert.Equal("ok", (await cid.Call(nameof(CasinoHub.TableWatch), 1)).Status);
         await cid.Connection.InvokeAsync(nameof(CasinoHub.TableUnwatch));
         Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableLeave))).Status);
-        Assert.Null((await ann.State()).Poker.Table);
+        Assert.Null((await ann.State()).Tables.Table);
         Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableLeave))).Status);
     }
 
@@ -426,25 +437,25 @@ public sealed class TableHubTests : IAsyncDisposable
     {
         var ann = await ConnectAsync(Ann);
         var bob = await ConnectAsync(Bob);
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
         await bob.Call(nameof(CasinoHub.TableSit), 1, (int?)null);
         _factory.BotSettings.Casino.Enabled = false;
 
         await TickAsync(TimeSpan.FromSeconds(10));
 
-        Assert.False((await ann.State()).Poker.Table!.HandRunning);
+        Assert.False((await ann.State()).Tables.Table!.HandRunning);
         Assert.Equal(1000, _factory.Database.Repo.Users[Ann].Tokens);
 
         _factory.BotSettings.Casino.Enabled = true;
         await TickAsync();
-        Assert.True((await ann.State()).Poker.Table!.HandRunning);
+        Assert.True((await ann.State()).Tables.Table!.HandRunning);
     }
 
     [Fact]
     public async Task Table_calls_count_toward_the_rate_limit_except_watching_and_leaving()
     {
         var ann = await ConnectAsync(Ann);
-        await ann.Call(nameof(CasinoHub.TableCreate), BigBlind);
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
         for (var i = 1; i < ActionRateLimiter.MaxActions; i++)
             await ann.InvokeAsync<TableSummaryDto[]>(nameof(CasinoHub.TablesList));
 

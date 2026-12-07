@@ -7,7 +7,7 @@ using DiscordBot.Services.Fun.Casino;
 namespace CasinoWeb.Hubs;
 
 /// <summary>What the client needs when it opens a game: the rules to display and the numbers that change.</summary>
-public sealed record HubState(bool CasinoEnabled, long Balance, SlotsInfo Slots, BlackjackInfo Blackjack, PokerInfo Poker);
+public sealed record HubState(bool CasinoEnabled, long Balance, SlotsInfo Slots, BlackjackInfo Blackjack, TablesInfo Tables);
 
 /// <param name="MinBet">Smallest accepted bet.</param>
 /// <param name="MaxBet">Largest accepted bet.</param>

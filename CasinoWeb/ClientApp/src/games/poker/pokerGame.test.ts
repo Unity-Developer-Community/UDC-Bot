@@ -7,7 +7,7 @@ import { CallRefusedError } from '@/casinoApi';
 import { finishedView, hand, hubState, ok, options, seat, STAKES, view } from '@/games/poker/fixtures';
 import { PokerGame, resultLines, secondsLeft, whoseTurn } from '@/games/poker/pokerGame';
 
-const summary: TableSummary = { handRunning: false, id: 7, maxSeats: 6, seatsTaken: 1, stakes: STAKES };
+const summary: TableSummary = { handRunning: false, id: 7, kind: 'poker', maxSeats: 6, seatsTaken: 1, stakes: STAKES };
 
 function setup(overrides: Partial<PokerApi> = {}, now = () => 1_000) {
   const handlers: { reconnected: () => void; tables: (t: TableSummary[]) => void; update: (u: TableUpdate) => void } = { reconnected: () => {}, tables: () => {}, update: () => {} };
@@ -55,9 +55,37 @@ describe('poker controller', () => {
     expect(onBalance).toHaveBeenCalledWith(500);
   });
 
+  it('shows only the poker tables and the poker stakes of a lobby that holds every game', async () => {
+    const blackjack: TableSummary = { ...summary, id: 8, kind: 'blackjack' };
+    const { game, handlers } = setup({
+      getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'blackjack', stakes: [{ ...STAKES, bigBlind: 10, smallBlind: 0 }] }, { kind: 'poker', stakes: [STAKES] }], table: null } })),
+      tablesList: async () => Promise.resolve([blackjack, summary]),
+    });
+
+    await game.load();
+    expect(game.state.tables).toEqual([summary]);
+    expect(game.state.stakes).toEqual([STAKES]);
+
+    handlers.tables([blackjack]);
+    expect(game.state.tables).toEqual([]);
+  });
+
+  it('leaves the table of another game to that game when it loads and ignores its pushes', async () => {
+    const { game, handlers, stage } = setup({
+      getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view({ id: 9, kind: 'blackjack' }) } })),
+    });
+
+    await game.load();
+    expect(game.state.phase).toBe('list');
+    expect(stage.show).not.toHaveBeenCalledWith(expect.objectContaining({ id: 9 }));
+
+    handlers.update({ tableId: 9, view: view({ id: 9, kind: 'blackjack' }) });
+    expect(game.state.view).toBeNull();
+  });
+
   it('goes back to the table the member still sits at when it loads', async () => {
     const { game, stage } = setup({
-      getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: true, stakes: [STAKES], table: view() } })),
+      getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: true, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } })),
     });
 
     await game.load();
@@ -70,7 +98,7 @@ describe('poker controller', () => {
 
   it('keeps the seated table, with a warning, while the casino is closed', async () => {
     const { game } = setup({
-      getState: async () => Promise.resolve(hubState({ casinoEnabled: false, poker: { allowAiSeats: false, stakes: [], table: view() } })),
+      getState: async () => Promise.resolve(hubState({ casinoEnabled: false, tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [] }], table: view() } })),
     });
 
     await game.load();
@@ -102,7 +130,7 @@ describe('poker controller', () => {
 
     await game.create(2);
 
-    expect(api.tableCreate).toHaveBeenCalledWith(2);
+    expect(api.tableCreate).toHaveBeenCalledWith('poker', 2);
     expect(game.state.phase).toBe('table');
     expect(stage.show).toHaveBeenLastCalledWith(expect.objectContaining({ id: 7, mySeat: 0 }));
   });
@@ -163,7 +191,7 @@ describe('poker controller', () => {
 
   it('does not watch again for a seated player: the server pushes the view when the seat comes back', async () => {
     const { api, game, handlers } = setup({
-      getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } })),
+      getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } })),
     });
     await game.load();
     vi.mocked(api.tableWatch).mockClear();
@@ -180,7 +208,7 @@ describe('poker controller', () => {
     const { api, game, handlers } = setup();
     await game.load();
     await game.create(2);
-    vi.mocked(api.getState).mockResolvedValue(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } }));
+    vi.mocked(api.getState).mockResolvedValue(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } }));
     await vi.waitFor(() => expect(api.tablesList).toHaveBeenCalled());
     vi.mocked(api.getState).mockClear();
 
@@ -197,7 +225,7 @@ describe('poker controller', () => {
     await game.load();
     await game.create(2);
     // The table was dropped at a restart, or the grace ended before the page reconnected: no push comes.
-    vi.mocked(api.getState).mockResolvedValue(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: null } }));
+    vi.mocked(api.getState).mockResolvedValue(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: null } }));
 
     handlers.reconnected();
     await vi.waitFor(() => expect(game.state.phase).toBe('list'));
@@ -210,7 +238,7 @@ describe('poker controller', () => {
     const { api, game, handlers } = setup();
     await game.load();
     await game.create(2);
-    vi.mocked(api.getState).mockResolvedValue(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view({ id: 9 }) } }));
+    vi.mocked(api.getState).mockResolvedValue(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view({ id: 9 }) } }));
 
     handlers.reconnected();
     await vi.waitFor(() => expect(game.state.phase).toBe('list'));
@@ -375,7 +403,7 @@ describe('poker controller', () => {
     await off.game.addAi();
     expect(off.api.tableAddAi).not.toHaveBeenCalled();
 
-    const on = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: true, stakes: [STAKES], table: null } })) });
+    const on = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: true, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: null } })) });
     await on.game.load();
     await on.game.create(2);
     await on.game.addAi();

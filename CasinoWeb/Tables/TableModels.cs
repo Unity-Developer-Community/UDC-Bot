@@ -3,17 +3,11 @@ using DiscordBot.Domain;
 
 namespace CasinoWeb.Tables;
 
-/// <summary>The fixed numbers of the poker tables.</summary>
+/// <summary>The numbers every table shares, whatever its game; seats and the balance to sit belong to each game.</summary>
 public static class TableRules
 {
+    /// <summary>The most tables open at once, all games together.</summary>
     public const int MaxTables = 20;
-    public const int Seats = 6;
-
-    /// <summary>A player needs this many big blinds to sit and to be dealt into a hand.</summary>
-    public const int MinBigBlinds = 10;
-
-    /// <summary>The most a player commits to one hand, in big blinds (their balance when the hand starts, if lower).</summary>
-    public const int MaxBigBlinds = 100;
 
     public const int MaxMissedTurns = 2;
     public static readonly TimeSpan TurnTime = TimeSpan.FromSeconds(30);
@@ -25,13 +19,8 @@ public static class TableRules
     public static readonly TimeSpan BetweenHands = TimeSpan.FromSeconds(5);
 }
 
-/// <summary>The blinds of a table.</summary>
-public sealed record TableStakes(long SmallBlind, long BigBlind)
-{
-    public static IReadOnlyList<TableStakes> Presets { get; } = [new(1, 2), new(5, 10), new(25, 50)];
-
-    public static TableStakes? FromBigBlind(long bigBlind) => Presets.FirstOrDefault(p => p.BigBlind == bigBlind);
-}
+/// <summary>The stakes of a table: the blinds of a poker table.</summary>
+public sealed record TableStakes(long SmallBlind, long BigBlind);
 
 public enum TableStatus
 {
@@ -43,7 +32,7 @@ public enum TableStatus
     AlreadySeated,
     NotSeated,
 
-    /// <summary>The balance is under 10 big blinds.</summary>
+    /// <summary>The balance is under what the game asks to sit (10 big blinds at poker).</summary>
     BelowMinimum,
     TooManyTables,
     BadStakes,
@@ -87,7 +76,7 @@ public sealed record ActionQuote(TableRefusal Refusal, long Cost)
 public sealed record DealtSeat(int Seat, long Stake);
 
 /// <summary>A row of the lobby.</summary>
-public sealed record TableSummary(int Id, TableStakes Stakes, int SeatsTaken, int MaxSeats, bool HandRunning);
+public sealed record TableSummary(int Id, TableGameKind Kind, TableStakes Stakes, int SeatsTaken, int MaxSeats, bool HandRunning);
 
 public sealed record TableSeatView(int Seat, ulong? UserId, string Name, bool IsAi, bool Away);
 
@@ -118,6 +107,7 @@ public sealed record PokerHandView(
 /// <param name="MySeat">The viewer's seat; <c>null</c> for a watcher.</param>
 public sealed record TableView(
     int Id,
+    TableGameKind Kind,
     TableStakes Stakes,
     int MaxSeats,
     IReadOnlyList<TableSeatView> Seats,

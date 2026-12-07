@@ -6,6 +6,14 @@ namespace CasinoWeb.Tables;
 /// <summary>No-limit Texas Hold'em at one table: <see cref="HoldemHand"/> plus the dealer button that moves between hands.</summary>
 public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>? shuffle = null) : ITableGame
 {
+    public const int Seats = 6;
+
+    /// <summary>A player needs this many big blinds to sit and to be dealt into a hand.</summary>
+    public const int MinBigBlinds = 10;
+
+    /// <summary>The most a player commits to one hand, in big blinds (their balance when the hand starts, if lower).</summary>
+    public const int MaxBigBlinds = 100;
+
     private readonly Func<IReadOnlyList<Card>> _shuffle = shuffle ?? HoldemDeck.Shuffled;
     private HoldemHand? _hand;
     private int _button = -1;
@@ -15,11 +23,19 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
 
     public string Name => "Texas Hold'em";
 
-    public int MaxSeats => TableRules.Seats;
+    public TableGameKind Kind => TableGameKind.Poker;
 
-    public long MinBalance => stakes.BigBlind * TableRules.MinBigBlinds;
+    public int MaxSeats => Seats;
 
-    public long MaxStake => stakes.BigBlind * TableRules.MaxBigBlinds;
+    public int MinPlayers => 2;
+
+    public long MinBalance => MinBalanceFor(stakes);
+
+    public long MaxStake => MaxStakeFor(stakes);
+
+    public static long MinBalanceFor(TableStakes stakes) => stakes.BigBlind * MinBigBlinds;
+
+    public static long MaxStakeFor(TableStakes stakes) => stakes.BigBlind * MaxBigBlinds;
 
     public bool IsRunning => _hand is { IsComplete: false };
 

@@ -98,8 +98,8 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
             services.AddSingleton(sp => new SlotsService(SlotsLedger, SlotRandom, null, sp.GetRequiredService<ILoggingService>(), Clock, sp.GetRequiredService<ISlotsHoldStore>()));
             services.RemoveAll<Func<Blackjack>>();
             services.AddSingleton<Func<Blackjack>>(_ => () => BlackjackDecks.TryDequeue(out var cards) ? new RiggedBlackjack(cards) : new Blackjack());
-            services.RemoveAll<Func<TableStakes, ITableGame>>();
-            services.AddSingleton<Func<TableStakes, ITableGame>>(_ => stakes =>
+            services.RemoveAll<Func<TableGameKind, TableStakes, ITableGame>>();
+            services.AddSingleton<Func<TableGameKind, TableStakes, ITableGame>>(_ => (_, stakes) =>
                 new PokerTableGame(stakes, () => PokerDecks.TryDequeue(out var cards) ? cards : HoldemDeck.Shuffled()));
             // The tables' clocks move only when a test ticks them (TableService.TickAsync), not on a real second.
             services.Remove(services.Single(d => d.ImplementationType == typeof(TablesSweeper)));

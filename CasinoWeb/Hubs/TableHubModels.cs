@@ -3,27 +3,34 @@ using CasinoWeb.Tables;
 
 namespace CasinoWeb.Hubs;
 
-/// <param name="Stakes">The presets a table can be created with.</param>
+/// <param name="Kinds">The games a table can be created for, each with its presets.</param>
 /// <param name="AllowAiSeats">Whether a seated player can add AI seats (dev only).</param>
 /// <param name="Table">The table the member sits at, as they see it, so a reload goes back to it; <c>null</c> when they sit nowhere.</param>
-public sealed record PokerInfo(IReadOnlyList<StakesDto> Stakes, bool AllowAiSeats, TableViewDto? Table)
+public sealed record TablesInfo(IReadOnlyList<TableKindDto> Kinds, bool AllowAiSeats, TableViewDto? Table)
 {
-    public static PokerInfo Create(bool allowAiSeats, TableView? seated) =>
-        new([.. TableStakes.Presets.Select(StakesDto.From)], allowAiSeats, seated is null ? null : TableViewDto.From(seated));
+    public static TablesInfo Create(bool allowAiSeats, TableView? seated) =>
+        new(
+            [.. Enum.GetValues<TableGameKind>().Where(k => TableKinds.Presets(k).Count > 0).Select(k => new TableKindDto(TableWire.Name(k), [.. TableKinds.Presets(k).Select(s => StakesDto.From(k, s))]))],
+            allowAiSeats,
+            seated is null ? null : TableViewDto.From(seated));
 }
+
+/// <param name="Kind"><c>poker</c>, <c>blackjack</c> or <c>rockPaperScissors</c>.</param>
+/// <param name="Stakes">The presets a table of this game can be created with.</param>
+public sealed record TableKindDto(string Kind, IReadOnlyList<StakesDto> Stakes);
 
 /// <param name="MinBalance">The balance needed to sit and to be dealt into a hand.</param>
 /// <param name="MaxCommit">The most a player puts in during one hand.</param>
 public sealed record StakesDto(long SmallBlind, long BigBlind, long MinBalance, long MaxCommit)
 {
-    public static StakesDto From(TableStakes stakes) =>
-        new(stakes.SmallBlind, stakes.BigBlind, stakes.BigBlind * TableRules.MinBigBlinds, stakes.BigBlind * TableRules.MaxBigBlinds);
+    public static StakesDto From(TableGameKind kind, TableStakes stakes) =>
+        new(stakes.SmallBlind, stakes.BigBlind, TableKinds.MinBalance(kind, stakes), TableKinds.MaxStake(kind, stakes));
 }
 
-public sealed record TableSummaryDto(int Id, StakesDto Stakes, int SeatsTaken, int MaxSeats, bool HandRunning)
+public sealed record TableSummaryDto(int Id, string Kind, StakesDto Stakes, int SeatsTaken, int MaxSeats, bool HandRunning)
 {
     public static TableSummaryDto From(TableSummary table) =>
-        new(table.Id, StakesDto.From(table.Stakes), table.SeatsTaken, table.MaxSeats, table.HandRunning);
+        new(table.Id, TableWire.Name(table.Kind), StakesDto.From(table.Kind, table.Stakes), table.SeatsTaken, table.MaxSeats, table.HandRunning);
 }
 
 /// <summary>A seat of the table. The member behind it is not named by id: the viewer's own seat is <see cref="TableViewDto.MySeat"/>.</summary>
@@ -37,6 +44,7 @@ public sealed record TableSeatDto(int Seat, string Name, bool IsAi, bool Away)
 /// <param name="MySeat">The viewer's seat; <c>null</c> for a watcher.</param>
 public sealed record TableViewDto(
     int Id,
+    string Kind,
     StakesDto Stakes,
     int MaxSeats,
     IReadOnlyList<TableSeatDto> Seats,
@@ -49,7 +57,8 @@ public sealed record TableViewDto(
 {
     public static TableViewDto From(TableView view) => new(
         view.Id,
-        StakesDto.From(view.Stakes),
+        TableWire.Name(view.Kind),
+        StakesDto.From(view.Kind, view.Stakes),
         view.MaxSeats,
         [.. view.Seats.Select(TableSeatDto.From)],
         view.HandRunning,
@@ -155,5 +164,22 @@ internal static class TableWire
     {
         var name = value.ToString();
         return char.ToLowerInvariant(name[0]) + name[1..];
+    }
+
+    /// <summary>The value a <see cref="Name{T}"/> wrote, in any case; a number, a list, padded text or an unknown word gives <c>false</c>.</summary>
+    public static bool TryParse<T>(string? text, out T value) where T : struct, Enum
+    {
+        // Enum.TryParse would also take "1" and "poker,blackjack" (flags-style lists), so the names are matched one by one.
+        foreach (var name in Enum.GetNames<T>())
+        {
+            if (string.Equals(name, text, StringComparison.OrdinalIgnoreCase))
+            {
+                value = Enum.Parse<T>(name);
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
     }
 }

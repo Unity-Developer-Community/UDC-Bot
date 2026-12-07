@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.5.
+Status: approved; next: #417.6.
 
 ## Goal
 
@@ -93,8 +93,12 @@ Needs you: read them (at the end).
 
 ### #417.5 Tables for several games
 
-- [ ] `TableGameKind`, `MinPlayers`, per-kind factory, presets, seats, keys, log prefixes, `Kind` in snapshots, `GameRestorer` prefixes, hub `TableCreate(kind, stake)` and `TablesInfo`, client updated for poker only; existing tests green plus a restore test from a current poker save (AC14).
+- [x] `TableGameKind`, `MinPlayers`, per-kind factory, presets, seats, keys, log prefixes, `Kind` in snapshots, `GameRestorer` prefixes, hub `TableCreate(kind, stake)` and `TablesInfo`, client updated for poker only; existing tests green plus a restore test from a current poker save (AC14).
 
+Decided during the run: only poker has presets (`TableKinds.Presets`), so `TableCreate` answers `badStakes` for Blackjack and Rock Paper Scissors and `GetState` lists poker alone under `tables.kinds`; the bet presets 10, 50 and 250 arrive with each game's table game in #417.6 and #417.7, since no game exists to build before then; the alternative is defining the presets now with a factory that throws; change it in `TableKinds.Presets`.
+Decided during the run: the table factory is `Func<TableGameKind, TableStakes, ITableGame>` and `ITableGame` carries its own `Kind` and `MinPlayers`, so `Table` reads the kind (keys, log prefix, snapshot) from its game instead of taking it as another constructor argument; `TableLedger` takes the kind per call because one ledger serves every table; the alternative is a `Kind` argument on `Table`; change it in `Table.cs` and `TableService.NewTable`.
+Decided during the run: the lobby-wide error line for a failed push of the tables list starts with `WebTables` (the plan names only the three per-game prefixes), since the list spans every game; the alternative is `WebPoker`; change it in `TableService.PublishListAsync`.
+Decided during the run: on the wire the game is the lower-case-first enum name (`poker`, `blackjack`, `rockPaperScissors`, as the other statuses are worded) and `TableCreate` parses it ignoring case, answering `badStakes` for a number or an unknown word; `GetState` names its field `tables` (`TablesInfo` with `kinds`, each with its `stakes`); the alternative is the enum's number or a separate refusal code; change it in `TableWire` and `TablesInfo`.
 Visible after: nothing: poker plays as before.
 Needs you: nothing.
 
@@ -103,6 +107,7 @@ Needs you: nothing.
 Depends on: #417.5.
 
 - [ ] `BlackjackTableGame`, save and restore, AI seats, `BlackjackTableAct`, DTOs; unit, restore and hub tests (AC10, AC12, AC13); `CasinoWeb/README.md`.
+- [ ] Blackjack's presets (bets 10, 50, 250) and its `TableKinds` entries (`Presets`, `MinBalance`, `MaxStake`), with the poker-only assertions in `TableKindsTests` and `TableHubTests` updated.
 
 Visible after: nothing in the browser yet.
 Needs you: nothing.
@@ -112,6 +117,7 @@ Needs you: nothing.
 Depends on: #417.5.
 
 - [ ] Pure rules, `RpsTableGame`, save and restore, AI seats, `RpsChoose`, DTOs; unit, restore and hub tests (AC11, AC12, AC13); `CasinoWeb/README.md`.
+- [ ] Rock Paper Scissors' presets (bets 10, 50, 250) and its `TableKinds` entries (`Presets`, `MinBalance`, `MaxStake`), with the poker-only assertions in `TableKindsTests` and `TableHubTests` updated.
 
 Visible after: nothing in the browser yet.
 Needs you: nothing.

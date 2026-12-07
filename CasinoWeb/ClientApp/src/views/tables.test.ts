@@ -6,7 +6,7 @@ import { renderTables } from '@/views/tables';
 
 const small: Stakes = { bigBlind: 2, maxCommit: 200, minBalance: 20, smallBlind: 1 };
 const big: Stakes = { bigBlind: 50, maxCommit: 5000, minBalance: 500, smallBlind: 25 };
-const row = (id: number, seatsTaken: number, handRunning = false): TableSummary => ({ handRunning, id, maxSeats: 6, seatsTaken, stakes: small });
+const row = (id: number, seatsTaken: number, handRunning = false): TableSummary => ({ handRunning, id, kind: 'poker', maxSeats: 6, seatsTaken, stakes: small });
 
 function setup() {
   const handlers = { onCreate: vi.fn(), onSit: vi.fn(), onWatch: vi.fn() };

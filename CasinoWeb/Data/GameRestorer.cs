@@ -7,7 +7,7 @@ namespace CasinoWeb.Data;
 
 /// <summary>
 /// Runs before the server takes requests, so a restart (a deploy or a crash) loses no game. It creates the casino's own tables,
-/// puts every saved poker table back through <see cref="TableService.RestoreAsync"/>, which reconciles each running hand with
+/// puts every saved table (poker, blackjack or Rock Paper Scissors) back through <see cref="TableService.RestoreAsync"/>, which reconciles each running hand with
 /// the bets in play, every saved blackjack hand through <see cref="WebBlackjackService.RestoreAsync"/> and every unexpired slots
 /// hold offer into <see cref="SlotsService"/>, then gives back every bet in play that no restored game holds (a stop or a crash
 /// left it, or its game could not be restored), logging each with the user, the game and the amount, and deletes the saved games
@@ -41,7 +41,7 @@ public sealed class GameRestorer(
                 continue;
             }
 
-            if (!GameKeys.TryParsePoker(game.Game, out var tableId))
+            if (!GameKeys.TryParseTable(game.Game, out var kind, out var tableId))
             {
                 await logging.LogChannelAndFile($"{Log}: dropped the saved game {game.Game}, which this casino does not restore", ExtendedLogSeverity.Warning);
                 continue;
@@ -52,9 +52,9 @@ public sealed class GameRestorer(
             try
             {
                 var snapshot = saves.Read<TableSnapshot>(game.State);
-                if (snapshot.Id != tableId)
+                if (snapshot.Id != tableId || snapshot.Kind != kind)
                 {
-                    throw new InvalidOperationException($"The saved game {game.Game} holds table {snapshot.Id}");
+                    throw new InvalidOperationException($"The saved game {game.Game} holds {snapshot.Kind} table {snapshot.Id}");
                 }
 
                 var (open, bets) = await tables.RestoreAsync(snapshot, game.UpdatedAt, betsInPlay);

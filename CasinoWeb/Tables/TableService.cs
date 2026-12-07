@@ -9,7 +9,8 @@ using Microsoft.Extensions.Options;
 namespace CasinoWeb.Tables;
 
 /// <summary>
-/// The registry of the open tables: lobby summaries, one seat per member, at most <see cref="TableRules.MaxTables"/> tables.
+/// The registry of the open tables of every game: lobby summaries, one seat per member across all games, at most
+/// <see cref="TableRules.MaxTables"/> tables in all.
 /// The rules of what happens at a table live in <see cref="Table"/>; this class finds the table of a user and tells clients
 /// when the lobby changed.
 /// </summary>
@@ -22,7 +23,7 @@ public sealed class TableService(
     ILoggingService logging,
     PresenceTracker presence,
     ITableNotifier notifier,
-    Func<TableStakes, ITableGame> newGame)
+    Func<TableGameKind, TableStakes, ITableGame> newGame)
 {
     private readonly ConcurrentDictionary<int, Table> _tables = new();
 
@@ -42,14 +43,15 @@ public sealed class TableService(
 
     public IReadOnlyList<TableSummary> List() => [.. _tables.Values.OrderBy(t => t.Id).Select(t => t.Summary)];
 
-    public async Task<TableResult> CreateAsync(ulong userId, string name, long bigBlind)
+    /// <param name="stake">The big blind of one of the <see cref="TableKinds.Presets"/> of the game.</param>
+    public async Task<TableResult> CreateAsync(ulong userId, string name, TableGameKind kind, long stake)
     {
         if (_stopped)
         {
             return new TableResult(TableStatus.Closed);
         }
 
-        if (TableStakes.FromBigBlind(bigBlind) is not { } stakes)
+        if (TableKinds.FindStakes(kind, stake) is not { } stakes)
         {
             return new TableResult(TableStatus.BadStakes);
         }
@@ -69,7 +71,7 @@ public sealed class TableService(
             }
 
             var id = ++_nextId;
-            table = NewTable(id, stakes);
+            table = NewTable(id, kind, stakes);
             _tables[id] = table;
             _seatOf[userId] = id;
         }
@@ -91,8 +93,8 @@ public sealed class TableService(
         return result;
     }
 
-    private Table NewTable(int id, TableStakes stakes) =>
-        new(id, stakes, newGame(stakes), ledger, saves, time, notifier, logging, user => _seatOf.TryRemove(new KeyValuePair<ulong, int>(user, id)));
+    private Table NewTable(int id, TableGameKind kind, TableStakes stakes) =>
+        new(id, stakes, newGame(kind, stakes), ledger, saves, time, notifier, logging, user => _seatOf.TryRemove(new KeyValuePair<ulong, int>(user, id)));
 
     public async Task<TableResult> SitAsync(ulong userId, string name, int tableId, int? seat)
     {
@@ -306,7 +308,7 @@ public sealed class TableService(
             }
         }
 
-        var table = NewTable(saved.Id, saved.Stakes);
+        var table = NewTable(saved.Id, saved.Kind, saved.Stakes);
         var restored = await table.RestoreAsync(saved, savedAt, betsInPlay);
         if (table.Closed)
         {
@@ -348,7 +350,7 @@ public sealed class TableService(
             }
             catch (Exception ex)
             {
-                await logging.LogChannelAndFile($"WebPoker: ERROR on the tick of table {table.Id}: {ex}", ExtendedLogSeverity.Error);
+                await logging.LogChannelAndFile($"{TableKinds.LogPrefix(table.Kind)}: ERROR on the tick of table {table.Id}: {ex}", ExtendedLogSeverity.Error);
             }
 
             await AfterAsync(table);
@@ -370,7 +372,7 @@ public sealed class TableService(
             }
             catch (Exception ex)
             {
-                await logging.LogChannelAndFile($"WebPoker: ERROR stopping table {table.Id}: {ex}", ExtendedLogSeverity.Error);
+                await logging.LogChannelAndFile($"{TableKinds.LogPrefix(table.Kind)}: ERROR stopping table {table.Id}: {ex}", ExtendedLogSeverity.Error);
             }
         }
 
@@ -441,7 +443,7 @@ public sealed class TableService(
             }
             catch (Exception ex)
             {
-                await logging.LogChannelAndFile($"WebPoker: ERROR pushing the tables list: {ex.Message}", ExtendedLogSeverity.Error);
+                await logging.LogChannelAndFile($"WebTables: ERROR pushing the tables list: {ex.Message}", ExtendedLogSeverity.Error);
             }
         }
         finally

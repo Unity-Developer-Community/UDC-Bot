@@ -22,8 +22,8 @@ export interface HubState {
   balance: number;
   blackjack: BlackjackInfo;
   casinoEnabled: boolean;
-  poker: PokerInfo;
   slots: SlotsInfo;
+  tables: TablesInfo;
 }
 
 export interface SlotsHold {
@@ -107,9 +107,18 @@ export interface Stakes {
   smallBlind: number;
 }
 
-export interface PokerInfo {
-  allowAiSeats: boolean;
+/** The games a table can be played for (the server's `TableGameKind` with a lower-case first letter). */
+export type TableKind = 'blackjack' | 'poker' | 'rockPaperScissors';
+
+/** The stakes presets a table of one game is created with. A game with no presets is not offered. */
+export interface TableKindInfo {
+  kind: TableKind;
   stakes: Stakes[];
+}
+
+export interface TablesInfo {
+  allowAiSeats: boolean;
+  kinds: TableKindInfo[];
   /** The table the member sits at, as they see it, so a reload goes back to it. */
   table: TableView | null;
 }
@@ -117,6 +126,7 @@ export interface PokerInfo {
 export interface TableSummary {
   id: number;
   handRunning: boolean;
+  kind: TableKind;
   maxSeats: number;
   seatsTaken: number;
   stakes: Stakes;
@@ -193,6 +203,7 @@ export interface TableView {
   id: number;
   hand: PokerHand | null;
   handRunning: boolean;
+  kind: TableKind;
   maxSeats: number;
   /** Between hands, the seconds until the next deal; `null` when it waits for players. */
   nextHandSecondsLeft: number | null;

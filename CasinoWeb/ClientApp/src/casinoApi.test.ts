@@ -66,7 +66,7 @@ describe('casino API poker calls', () => {
     const { api, invoke } = setup();
 
     await api.tablesList();
-    await api.tableCreate(10);
+    await api.tableCreate('poker', 10);
     await api.tableWatch(3);
     await api.tableSit(3, null);
     await api.tableAddAi();
@@ -77,7 +77,7 @@ describe('casino API poker calls', () => {
 
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ['TablesList'],
-      ['TableCreate', 10],
+      ['TableCreate', 'poker', 10],
       ['TableWatch', 3],
       ['TableSit', 3, null],
       ['TableAddAi'],

@@ -90,7 +90,7 @@ public sealed class TableRestartHubTests : IAsyncDisposable
         var ann = await ConnectAsync(Ann);
         var bob = await ConnectAsync(Bob);
         Factory.PokerDecks.Enqueue(HoldemTestKit.Deck(0, 2, null, "2h 7s 9h Js 3d"));
-        Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableCreate), BigBlind)).Status);
+        Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind)).Status);
         Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableSit), 1, (int?)null)).Status);
         await TickAsync();
         await UpdateWhereAsync(ann, view => view.HandRunning);
@@ -131,7 +131,7 @@ public sealed class TableRestartHubTests : IAsyncDisposable
         Assert.Equal(1, pushed.TurnSeat);
         Assert.Null(pushed.TurnSecondsLeft);
 
-        var state = (await ann.State()).Poker.Table!;
+        var state = (await ann.State()).Tables.Table!;
         Assert.Equal(1, state.Id);
         Assert.Equal(990, Factory.Database.Repo.Users[Ann].Tokens);
         Assert.Equal(990, Factory.Database.Repo.Users[Bob].Tokens);
@@ -183,7 +183,7 @@ public sealed class TableRestartHubTests : IAsyncDisposable
         Assert.Equal(2, watched.View.Seats.Count);
         Assert.All(watched.View.Hand!.Seats, seat => Assert.Null(seat.HoleCards));
         var lobby = await back.Connection.InvokeCoreAsync<TableSummaryDto[]>(nameof(CasinoHub.TablesList), []);
-        Assert.Equal(new TableSummaryDto(1, new StakesDto(5, 10, 100, 1000), 2, 6, true), Assert.Single(lobby));
+        Assert.Equal(new TableSummaryDto(1, "poker", new StakesDto(5, 10, 100, 1000), 2, 6, true), Assert.Single(lobby));
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class TableRestartHubTests : IAsyncDisposable
         await RestartAsync(gracefully: true);
         var ann = await ConnectAsync(Ann);
 
-        Assert.Equal("alreadySeated", (await ann.Call(nameof(CasinoHub.TableCreate), BigBlind)).Status);
+        Assert.Equal("alreadySeated", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind)).Status);
         Assert.Equal("alreadySeated", (await ann.Call(nameof(CasinoHub.TableWatch), 2)).Status);
     }
 }

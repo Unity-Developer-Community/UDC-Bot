@@ -20,7 +20,7 @@ public sealed class Table(
     ILoggingService logging,
     Action<ulong> seatReleased)
 {
-    private const string Log = "WebPoker";
+    private readonly string Log = TableKinds.LogPrefix(game.Kind);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TableSeat?[] _seats = new TableSeat?[game.MaxSeats];
@@ -36,9 +36,11 @@ public sealed class Table(
     private volatile bool _stopping;
     private volatile bool _rowDeleted;
     private bool _saveFailing;
-    private volatile TableSummary _summary = new(id, stakes, 0, game.MaxSeats, false);
+    private volatile TableSummary _summary = new(id, game.Kind, stakes, 0, game.MaxSeats, false);
 
     public int Id => id;
+
+    public TableGameKind Kind => game.Kind;
 
     public TableStakes Stakes => stakes;
 
@@ -228,7 +230,7 @@ public sealed class Table(
         var hand = _hand!;
         if (quote.Cost > 0)
         {
-            switch (await ledger.TryTakeAsync(userId, quote.Cost, id, hand.Number))
+            switch (await ledger.TryTakeAsync(game.Kind, userId, quote.Cost, id, hand.Number))
             {
                 case TakeResult.Insufficient:
                     return await LowerStakeAsync(seat);
@@ -242,7 +244,7 @@ public sealed class Table(
             // The rules allowed it a moment ago: the tokens are given back so nothing is lost to a bug.
             if (quote.Cost > 0)
             {
-                await ledger.GiveBackAsync(userId, quote.Cost, id, hand.Number);
+                await ledger.GiveBackAsync(game.Kind, userId, quote.Cost, id, hand.Number);
             }
 
             await logging.LogChannelAndFile($"{Log}: ERROR {Where(hand.Number)}: the rules refused {action.Kind} for user {userId} after pricing it", ExtendedLogSeverity.Error);
@@ -400,7 +402,7 @@ public sealed class Table(
         }
 
         var number = _handNumber + 1;
-        while (candidates.Count >= 2)
+        while (candidates.Count >= game.MinPlayers)
         {
             var debits = game.Deal([.. candidates.Select(c => new DealtSeat(c.Seat.Number, c.Stake))]);
             var taken = new List<(ulong UserId, int Seat, long Amount)>();
@@ -413,7 +415,7 @@ public sealed class Table(
                     continue;
                 }
 
-                if (await ledger.TryTakeAsync(seat.UserId!.Value, amount, id, number) != TakeResult.Taken)
+                if (await ledger.TryTakeAsync(game.Kind, seat.UserId!.Value, amount, id, number) != TakeResult.Taken)
                 {
                     failed = seat;
                     break;
@@ -428,7 +430,7 @@ public sealed class Table(
                 game.Cancel();
                 foreach (var (userId, _, amount) in taken)
                 {
-                    await ledger.GiveBackAsync(userId, amount, id, number);
+                    await ledger.GiveBackAsync(game.Kind, userId, amount, id, number);
                 }
 
                 candidates.RemoveAll(c => c.Seat == failed);
@@ -519,7 +521,7 @@ public sealed class Table(
         {
             if (participant.UserId is { } userId && participant.Reserved > 0)
             {
-                await ledger.SettleAsync(userId, winnings?.GetValueOrDefault(participant.Seat) ?? 0, participant.Reserved, game.Name, id, hand.Number);
+                await ledger.SettleAsync(game.Kind, userId, winnings?.GetValueOrDefault(participant.Seat) ?? 0, participant.Reserved, game.Name, id, hand.Number);
             }
         }
 
@@ -618,16 +620,16 @@ public sealed class Table(
 
         var members = _seats.Where(s => s?.UserId is not null).Select(s => s!.UserId!.Value).ToList();
         var held = _hand is { Settled: false } open
-            ? open.Participants.Values.Where(p => p.UserId is not null).Select(p => (StakeKeys.Poker(id, open.Number), p.UserId!.Value.ToString())).ToList()
+            ? open.Participants.Values.Where(p => p.UserId is not null).Select(p => (StakeKeys.Table(game.Kind, id, open.Number), p.UserId!.Value.ToString())).ToList()
             : [];
         return new Restoration(members, held);
     });
 
     private void CheckSaved(TableSnapshot saved)
     {
-        if (saved.Id != id || saved.Stakes != stakes)
+        if (saved.Id != id || saved.Kind != game.Kind || saved.Stakes != stakes)
         {
-            throw new InvalidOperationException($"The saved table is {saved.Id} with blinds {saved.Stakes}, not table {id} with {stakes}");
+            throw new InvalidOperationException($"The saved table is {saved.Kind} table {saved.Id} with stakes {saved.Stakes}, not {game.Kind} table {id} with {stakes}");
         }
 
         if (saved.Seats.Any(s => s.Number < 0 || s.Number >= _seats.Length) || saved.Seats.Select(s => s.Number).Distinct().Count() != saved.Seats.Count)
@@ -673,7 +675,7 @@ public sealed class Table(
     private async Task ReconcileAsync(TimeSpan age, IReadOnlyList<Stake> betsInPlay)
     {
         var hand = _hand!;
-        var key = StakeKeys.Poker(id, hand.Number);
+        var key = StakeKeys.Table(game.Kind, id, hand.Number);
         long InPlay(ulong user) => betsInPlay.FirstOrDefault(s => s.Game == key && s.UserId == user.ToString())?.Amount ?? 0;
         var humans = hand.Participants.Values.Where(p => p.UserId is not null).ToList();
 
@@ -691,7 +693,7 @@ public sealed class Table(
         {
             foreach (var participant in humans.Where(p => InPlay(p.UserId!.Value) > 0))
             {
-                await ledger.GiveBackAsync(participant.UserId!.Value, InPlay(participant.UserId.Value), id, hand.Number);
+                await ledger.GiveBackAsync(game.Kind, participant.UserId!.Value, InPlay(participant.UserId.Value), id, hand.Number);
             }
 
             game.Cancel();
@@ -703,7 +705,7 @@ public sealed class Table(
 
         foreach (var participant in humans.Where(p => InPlay(p.UserId!.Value) > p.Reserved))
         {
-            await ledger.GiveBackAsync(participant.UserId!.Value, InPlay(participant.UserId.Value) - participant.Reserved, id, hand.Number);
+            await ledger.GiveBackAsync(game.Kind, participant.UserId!.Value, InPlay(participant.UserId.Value) - participant.Reserved, id, hand.Number);
         }
     }
 
@@ -771,7 +773,8 @@ public sealed class Table(
                 [.. _hand.Participants.Values.OrderBy(p => p.Seat).Select(p => new ParticipantSnapshot(p.Seat, p.UserId, p.Reserved))],
                 !game.IsRunning,
                 _hand.Settled),
-        game.Snapshot());
+        game.Snapshot(),
+        game.Kind);
 
     /// <summary>
     /// Writes the table's saved state, or deletes it once the table is closed. A failure is logged when it starts (not on each
@@ -789,12 +792,12 @@ public sealed class Table(
         {
             if (_closed)
             {
-                await saves.DeleteAsync(GameKeys.Poker(id));
+                await saves.DeleteAsync(GameKeys.Table(game.Kind, id));
                 _rowDeleted = true;
             }
             else
             {
-                await saves.SaveAsync(GameKeys.Poker(id), Snapshot(), time.GetUtcNow());
+                await saves.SaveAsync(GameKeys.Table(game.Kind, id), Snapshot(), time.GetUtcNow());
             }
         }
         catch (Exception ex)
@@ -835,7 +838,7 @@ public sealed class Table(
         await PushAsync();
     }
 
-    private void RefreshSummary() => _summary = new TableSummary(id, stakes, _seats.Count(s => s is not null), game.MaxSeats, game.IsRunning);
+    private void RefreshSummary() => _summary = new TableSummary(id, game.Kind, stakes, _seats.Count(s => s is not null), game.MaxSeats, game.IsRunning);
 
     private async Task PushAsync()
     {
@@ -904,6 +907,7 @@ public sealed class Table(
             .ToList();
         return new TableView(
             id,
+            game.Kind,
             stakes,
             game.MaxSeats,
             seats,

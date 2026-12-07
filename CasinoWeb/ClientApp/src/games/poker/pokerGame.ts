@@ -4,6 +4,7 @@ import type {
   PokerRefusal,
   Stakes,
   TableCall,
+  TableKind,
   TableStatus,
   TableSummary,
   TableUpdate,
@@ -28,7 +29,7 @@ export interface PokerApi {
   onTableUpdated: (handler: (update: TableUpdate) => void) => () => void;
   pokerAct: (action: PokerActionKind, amount: number) => Promise<TableCall>;
   tableAddAi: () => Promise<TableCall>;
-  tableCreate: (bigBlind: number) => Promise<TableCall>;
+  tableCreate: (kind: TableKind, bigBlind: number) => Promise<TableCall>;
   tableLeave: () => Promise<TableCall>;
   tableRemoveAi: () => Promise<TableCall>;
   tableSit: (tableId: number, seat: number | null) => Promise<TableCall>;
@@ -72,6 +73,11 @@ export interface PokerDeps {
 
 /** The turn timer of the server (`TableRules`), which the countdown bar is drawn against. */
 export const TURN_SECONDS = 30;
+
+/** The lobby lists the tables of every game; this screen shows the poker ones. */
+function pokerTables(tables: TableSummary[]): TableSummary[] {
+  return tables.filter(t => t.kind === 'poker');
+}
 
 export function secondsLeft(endsAt: number | null, now: number): number | null {
   return endsAt === null ? null : Math.max(0, Math.ceil((endsAt - now) / 1000));
@@ -238,7 +244,7 @@ export class PokerGame {
   async create(bigBlind: number): Promise<void> {
     if (this.current.phase !== 'list')
       return;
-    await this.join(async () => this.api.tableCreate(bigBlind));
+    await this.join(async () => this.api.tableCreate('poker', bigBlind));
   }
 
   destroy(): void {
@@ -272,7 +278,10 @@ export class PokerGame {
     try {
       this.listen();
       const state = await this.api.getState();
-      const { allowAiSeats, stakes, table } = state.poker;
+      const { allowAiSeats, kinds } = state.tables;
+      const stakes = kinds.find(k => k.kind === 'poker')?.stakes ?? [];
+      // A table of another game is that game's screen to resume.
+      const table = state.tables.table?.kind === 'poker' ? state.tables.table : null;
       this.patch({ allowAiSeats, stakes });
       if (table) {
         this.setView(table);
@@ -298,7 +307,7 @@ export class PokerGame {
 
   async refreshTables(): Promise<void> {
     try {
-      this.patch({ tables: await this.api.tablesList() });
+      this.patch({ tables: pokerTables(await this.api.tablesList()) });
     }
     catch (error) {
       this.fail(error);
@@ -413,7 +422,7 @@ export class PokerGame {
     if (this.unsubscribe.length > 0)
       return;
     this.unsubscribe = [
-      this.api.onTablesChanged(tables => this.patch({ tables })),
+      this.api.onTablesChanged(tables => this.patch({ tables: pokerTables(tables) })),
       this.api.onTableUpdated(update => this.onUpdate(update)),
       this.api.onReconnected(() => void this.resume()),
     ];
@@ -422,7 +431,7 @@ export class PokerGame {
   private onUpdate({ tableId, view }: TableUpdate): void {
     const here = this.current.view;
     if (view) {
-      if (here?.id !== tableId && !this.joining)
+      if (view.kind !== 'poker' || (here?.id !== tableId && !this.joining))
         return;
       this.pushes++;
       this.setView(view);
@@ -452,9 +461,9 @@ export class PokerGame {
     const pushesBefore = this.pushes;
     try {
       if (view.mySeat !== null) {
-        const { poker } = await this.api.getState();
+        const { tables } = await this.api.getState();
         // A push that came in the meantime is newer than this answer, and shows the seat is there.
-        if (this.pushes === pushesBefore && poker.table?.id !== view.id)
+        if (this.pushes === pushesBefore && tables.table?.id !== view.id)
           await this.backToList(statusText('noSuchTable', null));
         return;
       }

@@ -1,4 +1,4 @@
-import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GameLeaderboard, GameStatistic, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableSummary, TableUpdate, TokenLeaderboard } from '@/protocol';
+import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GameLeaderboard, GameStatistic, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableKind, TableSummary, TableUpdate, TokenLeaderboard } from '@/protocol';
 
 import { hubErrorCode } from '@/protocol';
 
@@ -117,9 +117,9 @@ export class CasinoApi {
     return this.call('TableAddAi');
   }
 
-  /** Opens a table with the stakes preset of this big blind and seats the member at it. */
-  async tableCreate(bigBlind: number): Promise<TableCall> {
-    return this.call('TableCreate', bigBlind);
+  /** Opens a table of the game with the stakes preset of this big blind (or bet) and seats the member at it. */
+  async tableCreate(kind: TableKind, stake: number): Promise<TableCall> {
+    return this.call('TableCreate', kind, stake);
   }
 
   async tableLeave(): Promise<TableCall> {

@@ -10,6 +10,7 @@ namespace CasinoWeb.Tables;
 /// </summary>
 /// <param name="Hand">The hand being played, or the last one while it waits to be paid or replaced; <c>null</c> before the first deal.</param>
 /// <param name="Game">The rules' own state: the button and the running hand's setup and journal.</param>
+/// <param name="Kind">The game played; a save written before there were several games has none and is a poker table.</param>
 public sealed record TableSnapshot(
     int Id,
     TableStakes Stakes,
@@ -17,7 +18,8 @@ public sealed record TableSnapshot(
     int HandNumber,
     int AiCount,
     HandSnapshot? Hand,
-    GameSnapshot Game);
+    GameSnapshot Game,
+    TableGameKind Kind = TableGameKind.Poker);
 
 public sealed record SeatSnapshot(int Number, ulong? UserId, string Name, int MissedTurns, bool StandUpAfterHand)
 {

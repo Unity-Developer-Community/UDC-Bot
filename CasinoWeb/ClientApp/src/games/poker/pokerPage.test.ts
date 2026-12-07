@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PokerApi, PokerStage } from '@/games/poker/pokerGame';
-import type { TableUpdate } from '@/protocol';
+import type { TableSummary, TableUpdate } from '@/protocol';
 
 import { finishedView, hand, hubState, ok, options, STAKES, view } from '@/games/poker/fixtures';
 import { renderPokerScreen } from '@/games/poker/pokerPage';
@@ -9,7 +9,7 @@ import { renderPokerScreen } from '@/games/poker/pokerPage';
 function setup(overrides: Partial<PokerApi> = {}, now = () => 1_000) {
   const handlers: { update: (u: TableUpdate) => void } = { update: () => {} };
   const api: PokerApi = {
-    getState: vi.fn(async () => Promise.resolve(hubState({ poker: { allowAiSeats: true, stakes: [STAKES, { ...STAKES, bigBlind: 10, smallBlind: 5 }], table: null } }))),
+    getState: vi.fn(async () => Promise.resolve(hubState({ tables: { allowAiSeats: true, kinds: [{ kind: 'poker', stakes: [STAKES, { ...STAKES, bigBlind: 10, smallBlind: 5 }] }], table: null } }))),
     onReconnected: () => () => {},
     onTablesChanged: () => () => {},
     onTableUpdated: (handler) => {
@@ -22,7 +22,7 @@ function setup(overrides: Partial<PokerApi> = {}, now = () => 1_000) {
     tableLeave: vi.fn(async () => Promise.resolve(ok(null))),
     tableRemoveAi: vi.fn(async () => Promise.resolve(ok(view()))),
     tableSit: vi.fn(async () => Promise.resolve(ok(view()))),
-    tablesList: vi.fn(async () => Promise.resolve([{ handRunning: true, id: 7, maxSeats: 6, seatsTaken: 2, stakes: STAKES }, { handRunning: false, id: 8, maxSeats: 6, seatsTaken: 6, stakes: STAKES }])),
+    tablesList: vi.fn(async () => Promise.resolve<TableSummary[]>([{ handRunning: true, id: 7, kind: 'poker', maxSeats: 6, seatsTaken: 2, stakes: STAKES }, { handRunning: false, id: 8, kind: 'poker', maxSeats: 6, seatsTaken: 6, stakes: STAKES }])),
     tableUnwatch: vi.fn(async () => Promise.resolve()),
     tableWatch: vi.fn(async () => Promise.resolve(ok(view({ mySeat: null, turnSeat: null })))),
     ...overrides,
@@ -77,14 +77,14 @@ describe('poker screen', () => {
     $<HTMLButtonElement>('[data-testid=create]').click();
     await vi.waitFor(() => expect($('.poker-table').hidden).toBe(false));
 
-    expect(api.tableCreate).toHaveBeenCalledWith(10);
+    expect(api.tableCreate).toHaveBeenCalledWith('poker', 10);
     expect(screen.element.querySelector<HTMLElement>('.tables-view')!.hidden).toBe(true);
     expect($('[data-testid=info]').textContent).toBe('Table 7 · Blinds 1/2');
     expect(mountStage).toHaveBeenCalledTimes(1);
   });
 
   it('shows the seats, the board and the member\'s own cards in words, and whose turn it is', async () => {
-    const { $, screen } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view({ turnSeat: 1 }) } })) });
+    const { $, screen } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view({ turnSeat: 1 }) } })) });
     await vi.waitFor(() => expect($('.poker-table').hidden).toBe(false));
 
     const seats = [...screen.element.querySelectorAll('[data-testid=seats] li')].map(e => e.textContent);
@@ -97,7 +97,7 @@ describe('poker screen', () => {
   });
 
   it('offers the actions of the member\'s turn and sends them', async () => {
-    const { $, api, screen } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } })) });
+    const { $, api, screen } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } })) });
     await vi.waitFor(() => expect($('.poker-controls').hidden).toBe(false));
 
     const visible = [...screen.element.querySelectorAll<HTMLButtonElement>('.poker-controls [data-action]')].filter(b => b.hidden === false).map(b => b.dataset.action);
@@ -115,7 +115,7 @@ describe('poker screen', () => {
 
   it('labels the bet button when nobody has bet yet', async () => {
     const free = view({ hand: hand({ options: options({ actions: ['fold', 'check', 'bet', 'allIn'], callAmount: 0 }) }) });
-    const { $, api } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: free } })) });
+    const { $, api } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: free } })) });
     await vi.waitFor(() => expect($('.poker-controls').hidden).toBe(false));
 
     expect($('[data-action=raise]').textContent).toBe('Bet');
@@ -124,7 +124,7 @@ describe('poker screen', () => {
   });
 
   it('keeps what the player typed when another view arrives with the same limits', async () => {
-    const { $, handlers } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } })) });
+    const { $, handlers } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } })) });
     await vi.waitFor(() => expect($('.poker-controls').hidden).toBe(false));
     $<HTMLInputElement>('[data-testid=raise]').value = '30';
 
@@ -137,7 +137,7 @@ describe('poker screen', () => {
     let clock = 1_000;
     vi.useFakeTimers();
     try {
-      const { $ } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: view() } })) }, () => clock);
+      const { $ } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } })) }, () => clock);
       await vi.waitFor(() => expect($('[data-testid=turn]').textContent).toBe('Your turn: 30 s left'));
 
       clock += 10_000;
@@ -152,7 +152,7 @@ describe('poker screen', () => {
   });
 
   it('says the result of a finished hand and when the next one starts', async () => {
-    const { $ } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: false, stakes: [STAKES], table: finishedView() } })) });
+    const { $ } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: false, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: finishedView() } })) });
     await vi.waitFor(() => expect($('[data-testid=results] li')).not.toBeNull());
 
     const lines = [...document.querySelectorAll('[data-testid=results] li')].map(e => e.textContent);
@@ -162,7 +162,7 @@ describe('poker screen', () => {
 
   it('lets a watcher sit at an empty seat and offers no actions or AI seats', async () => {
     const watched = view({ hand: hand({ options: null }), mySeat: null, turnSeat: null });
-    const { $, api, screen } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: true, stakes: [STAKES], table: watched } })) });
+    const { $, api, screen } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: true, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: watched } })) });
     await vi.waitFor(() => expect($('.poker-table').hidden).toBe(false));
 
     expect($('[data-testid=leave]').textContent).toBe('Stop watching');
@@ -174,7 +174,7 @@ describe('poker screen', () => {
   });
 
   it('adds an AI seat, and leaves the table back to the list', async () => {
-    const { $, api } = setup({ getState: async () => Promise.resolve(hubState({ poker: { allowAiSeats: true, stakes: [STAKES], table: view() } })) });
+    const { $, api } = setup({ getState: async () => Promise.resolve(hubState({ tables: { allowAiSeats: true, kinds: [{ kind: 'poker', stakes: [STAKES] }], table: view() } })) });
     await vi.waitFor(() => expect($('[data-testid=add-ai]').parentElement!.hidden).toBe(false));
 
     $<HTMLButtonElement>('[data-testid=add-ai]').click();

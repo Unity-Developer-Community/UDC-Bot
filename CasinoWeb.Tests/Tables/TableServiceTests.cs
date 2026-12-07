@@ -40,7 +40,7 @@ public sealed class TableServiceTests
         var ledger = new TableLedger(new CasinoService(_database, _logging, _settings), _store, _logging);
         _tables = new TableService(
             ledger, new GameSaves(_store, new EphemeralDataProtectionProvider()), _settings, Options.Create(_host), _clock, _logging, new PresenceTracker(), _notifier,
-            stakes => new ActRefusingGame(new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()), () => _refuseActs));
+            (_, stakes) => new ActRefusingGame(new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()), () => _refuseActs));
     }
 
     private long BalanceOf(ulong user) => _database.Repo.Users[user.ToString()].Tokens;
@@ -56,7 +56,7 @@ public sealed class TableServiceTests
 
     private async Task<TableView> OpenTableAsync(ulong creator = Ann, long bigBlind = BigBlind)
     {
-        var result = await _tables.CreateAsync(creator, $"User {creator}", bigBlind);
+        var result = await _tables.CreateAsync(creator, $"User {creator}", TableGameKind.Poker, bigBlind);
         Assert.Equal(TableStatus.Ok, result.Status);
         return result.View!;
     }
@@ -112,7 +112,7 @@ public sealed class TableServiceTests
         Assert.Equal(0, view.MySeat);
         Assert.Equal(new TableStakes(5, 10), view.Stakes);
         var row = Assert.Single(_tables.List());
-        Assert.Equal((1, 1, TableRules.Seats, false), (row.Id, row.SeatsTaken, row.MaxSeats, row.HandRunning));
+        Assert.Equal((1, 1, PokerTableGame.Seats, false), (row.Id, row.SeatsTaken, row.MaxSeats, row.HandRunning));
         Assert.Equal(row, Assert.Single(_notifier.Lists.Last()));
 
         await SitAsync(Bob);
@@ -135,7 +135,7 @@ public sealed class TableServiceTests
         await OpenTableAsync();
         await OpenTableAsync(Bob);
 
-        Assert.Equal(TableStatus.AlreadySeated, (await _tables.CreateAsync(Ann, "Ann", BigBlind)).Status);
+        Assert.Equal(TableStatus.AlreadySeated, (await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, BigBlind)).Status);
         Assert.Equal(TableStatus.AlreadySeated, (await _tables.SitAsync(Ann, "Ann", 2, null)).Status);
         Assert.Equal(TableStatus.AlreadySeated, (await _tables.SitAsync(Bob, "Bob", 1, null)).Status);
         Assert.Equal(2, _tables.List().Count);
@@ -158,17 +158,17 @@ public sealed class TableServiceTests
         }
 
         Assert.Equal(TableStatus.TableFull, (await _tables.SitAsync(7, "User 7", 1, null)).Status);
-        Assert.Equal(TableRules.Seats, _tables.List().Single().SeatsTaken);
+        Assert.Equal(PokerTableGame.Seats, _tables.List().Single().SeatsTaken);
 
         // The refused member holds no seat: they can still take a seat elsewhere.
-        Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(7, "User 7", BigBlind)).Status);
+        Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(7, "User 7", TableGameKind.Poker, BigBlind)).Status);
     }
 
     [Fact]
     public async Task A_balance_under_ten_big_blinds_cannot_create_or_sit()
     {
         SetBalance(Ann, 99);
-        Assert.Equal(TableStatus.BelowMinimum, (await _tables.CreateAsync(Ann, "Ann", BigBlind)).Status);
+        Assert.Equal(TableStatus.BelowMinimum, (await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, BigBlind)).Status);
         Assert.Empty(_tables.List());
 
         SetBalance(Ann, 100);
@@ -181,19 +181,19 @@ public sealed class TableServiceTests
     [Fact]
     public async Task Only_the_stakes_presets_open_a_table_and_a_21st_table_is_refused()
     {
-        Assert.Equal(TableStatus.BadStakes, (await _tables.CreateAsync(Ann, "Ann", 7)).Status);
+        Assert.Equal(TableStatus.BadStakes, (await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 7)).Status);
 
         for (ulong user = 1; user <= TableRules.MaxTables; user++)
         {
-            Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(user, $"User {user}", 2)).Status);
+            Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(user, $"User {user}", TableGameKind.Poker, 2)).Status);
         }
 
-        Assert.Equal(TableStatus.TooManyTables, (await _tables.CreateAsync(99, "User 99", 2)).Status);
+        Assert.Equal(TableStatus.TooManyTables, (await _tables.CreateAsync(99, "User 99", TableGameKind.Poker, 2)).Status);
         Assert.Equal(TableRules.MaxTables, _tables.List().Count);
         Assert.Null(await _tables.GetSeatedViewAsync(99));
 
         await _tables.LeaveAsync(1);
-        Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(99, "User 99", 2)).Status);
+        Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(99, "User 99", TableGameKind.Poker, 2)).Status);
     }
 
     #endregion
@@ -345,7 +345,7 @@ public sealed class TableServiceTests
         Assert.Equal(-5, GameTransactions.Single(t => t.UserID == "1").Amount);
         Assert.Null(await _tables.GetSeatedViewAsync(Ann));
         // The member is free to sit elsewhere at once.
-        Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(Ann, "Ann", BigBlind)).Status);
+        Assert.Equal(TableStatus.Ok, (await _tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, BigBlind)).Status);
     }
 
     [Fact]
@@ -743,7 +743,7 @@ public sealed class TableServiceTests
 
         await _tables.StopAsync();
 
-        Assert.Equal(TableStatus.Closed, (await _tables.CreateAsync(Cid, "Cid", BigBlind)).Status);
+        Assert.Equal(TableStatus.Closed, (await _tables.CreateAsync(Cid, "Cid", TableGameKind.Poker, BigBlind)).Status);
         Assert.Equal(TableStatus.Closed, (await _tables.SitAsync(Cid, "Cid", 1, null)).Status);
         Assert.Equal(TableStatus.Closed, (await _tables.ActAsync(Ann, "call")).Status);
         Assert.Equal(TableStatus.Closed, (await _tables.LeaveAsync(Bob)).Status);
@@ -908,7 +908,9 @@ public sealed class TableServiceTests
     private sealed class ActRefusingGame(ITableGame inner, Func<bool> refuse) : ITableGame
     {
         public string Name => inner.Name;
+        public TableGameKind Kind => inner.Kind;
         public int MaxSeats => inner.MaxSeats;
+        public int MinPlayers => inner.MinPlayers;
         public long MinBalance => inner.MinBalance;
         public long MaxStake => inner.MaxStake;
         public bool IsRunning => inner.IsRunning;

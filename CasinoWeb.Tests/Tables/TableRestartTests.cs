@@ -39,7 +39,7 @@ public sealed class TableRestartTests
     {
         var run = await _s.StartAsync();
         Rig();
-        Assert.True((await run.Tables.CreateAsync(Ann, "Ann", 10)).Ok);
+        Assert.True((await run.Tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10)).Ok);
         Assert.True((await run.Tables.SitAsync(Bob, "Bob", 1, null)).Ok);
         await run.Tables.TickAsync();
         Assert.True((await run.ViewOf(Ann)).HandRunning);
@@ -119,6 +119,59 @@ public sealed class TableRestartTests
     }
 
     [Fact]
+    public async Task A_save_written_before_tables_had_a_kind_restores_as_the_same_poker_table()
+    {
+        var run = await HeadsUpAsync();
+        await PlayToAsync(run, HoldemStreet.Flop);
+        var (ann, bob) = (await run.ViewOf(Ann), await run.ViewOf(Bob));
+        var balances = (BalanceOf(Ann), BalanceOf(Bob));
+        var bets = Bets();
+        Assert.Equal(TableGameKind.Poker, Saved(run).Kind);
+        RewriteWithoutKind(Key);
+
+        var again = await _s.StartAsync();
+
+        var (annAfter, bobAfter) = (await again.ViewOf(Ann), await again.ViewOf(Bob));
+        Assert.Equal(Casino.ShowHand(ann), Casino.ShowHand(annAfter));
+        Assert.Equal(Casino.ShowHand(bob), Casino.ShowHand(bobAfter));
+        Assert.Equal((ann.Kind, ann.HandRunning, ann.TurnSeat, ann.Stakes), (annAfter.Kind, annAfter.HandRunning, annAfter.TurnSeat, annAfter.Stakes));
+        Assert.Equal(balances, (BalanceOf(Ann), BalanceOf(Bob)));
+        Assert.Equal(bets, Bets());
+        Assert.Equal(TableGameKind.Poker, Assert.Single(again.Tables.List()).Kind);
+        Assert.DoesNotContain(_s.Logging.Lines, l => l.Severity is ExtendedLogSeverity.Error or ExtendedLogSeverity.Warning);
+        Assert.Equal(TableGameKind.Poker, Saved(again).Kind);
+    }
+
+    /// <summary>Turns a saved table into what an image that had only poker tables wrote: the same JSON without the game's kind.</summary>
+    private void RewriteWithoutKind(string key)
+    {
+        var protector = _s.Keys.CreateProtector(GameSaves.Purpose);
+        var envelope = System.Text.Json.Nodes.JsonNode.Parse(protector.Unprotect(_s.Store.Games[key].State))!.AsObject();
+        Assert.True(envelope["State"]!.AsObject().Remove("Kind"));
+        _s.Store.Games[key] = _s.Store.Games[key] with { State = protector.Protect(System.Text.Encoding.UTF8.GetBytes(envelope.ToJsonString())) };
+    }
+
+    [Fact]
+    public async Task A_saved_table_under_another_games_key_is_dropped_with_its_bets_given_back_and_its_id_stays_reserved()
+    {
+        var run = await HeadsUpAsync();
+        await PlayToAsync(run, HoldemStreet.Flop);
+        var poker = _s.Store.Games[Key];
+        // The key says Rock Paper Scissors, the table inside says poker (and that game has no table yet): the row cannot be restored.
+        _s.Store.Games.Remove(Key);
+        _s.Store.Games["rps:1"] = poker with { Game = "rps:1" };
+
+        var again = await _s.StartAsync();
+
+        Assert.Empty(again.Tables.List());
+        Assert.Empty(_s.Store.Games);
+        Assert.Empty(_s.Store.Stakes);
+        Assert.Equal((Start, Start), (BalanceOf(Ann), BalanceOf(Bob)));
+        Assert.Contains(_s.Logging.Lines, l => l.Severity == ExtendedLogSeverity.Error && l.Message.Contains("dropped the saved game rps:1"));
+        Assert.Equal(2, (await again.Tables.CreateAsync(Cid, "Cid", TableGameKind.Poker, 10)).View!.Id);
+    }
+
+    [Fact]
     public async Task The_restored_hand_plays_on_by_the_same_rules_and_pays_once()
     {
         var run = await HeadsUpAsync();
@@ -193,7 +246,7 @@ public sealed class TableRestartTests
     {
         var run = await _s.StartAsync();
         Rig(0, 3);
-        await run.Tables.CreateAsync(Ann, "Ann", 10);
+        await run.Tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
         await run.Tables.SitAsync(Bob, "Bob", 1, null);
         await run.Tables.AddAiAsync(Ann);
         await run.Tables.TickAsync();
@@ -293,11 +346,11 @@ public sealed class TableRestartTests
     public async Task A_restored_member_cannot_sit_anywhere_else_or_open_a_second_table()
     {
         var run = await HeadsUpAsync();
-        await run.Tables.CreateAsync(Cid, "Cid", 10);
+        await run.Tables.CreateAsync(Cid, "Cid", TableGameKind.Poker, 10);
 
         var again = await _s.StartAsync();
 
-        Assert.Equal(TableStatus.AlreadySeated, (await again.Tables.CreateAsync(Ann, "Ann", 10)).Status);
+        Assert.Equal(TableStatus.AlreadySeated, (await again.Tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10)).Status);
         Assert.Equal(TableStatus.AlreadySeated, (await again.Tables.SitAsync(Ann, "Ann", 2, null)).Status);
         Assert.Equal(TableStatus.AlreadySeated, (await again.Tables.SitAsync(Cid, "Cid", 1, null)).Status);
         Assert.Equal(TableStatus.Ok, (await again.Tables.LeaveAsync(Ann)).Status);
@@ -310,15 +363,15 @@ public sealed class TableRestartTests
         var run = await _s.StartAsync();
         for (ulong user = 101; user < 101 + TableRules.MaxTables; user++)
         {
-            Assert.True((await run.Tables.CreateAsync(user, $"User {user}", 10)).Ok);
+            Assert.True((await run.Tables.CreateAsync(user, $"User {user}", TableGameKind.Poker, 10)).Ok);
         }
 
         var again = await _s.StartAsync();
 
         Assert.Equal(TableRules.MaxTables, again.Tables.List().Count);
-        Assert.Equal(TableStatus.TooManyTables, (await again.Tables.CreateAsync(Ann, "Ann", 10)).Status);
+        Assert.Equal(TableStatus.TooManyTables, (await again.Tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10)).Status);
         Assert.Equal(TableStatus.Ok, (await again.Tables.LeaveAsync(105)).Status);
-        var created = await again.Tables.CreateAsync(Ann, "Ann", 10);
+        var created = await again.Tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
         Assert.Equal(TableStatus.Ok, created.Status);
         Assert.Equal(TableRules.MaxTables + 1, created.View!.Id);
     }
@@ -327,13 +380,13 @@ public sealed class TableRestartTests
     public async Task A_table_that_cannot_be_restored_still_keeps_its_id_from_the_new_tables()
     {
         var run = await HeadsUpAsync();
-        await run.Tables.CreateAsync(Cid, "Cid", 10);
+        await run.Tables.CreateAsync(Cid, "Cid", TableGameKind.Poker, 10);
         _s.Store.Games["poker:2"] = new SavedGame("poker:2", [1, 2, 3], DateTimeOffset.UtcNow);
 
         var again = await _s.StartAsync();
 
         Assert.Equal(1, Assert.Single(again.Tables.List()).Id);
-        Assert.Equal(3, (await again.Tables.CreateAsync(Cid, "Cid", 10)).View!.Id);
+        Assert.Equal(3, (await again.Tables.CreateAsync(Cid, "Cid", TableGameKind.Poker, 10)).View!.Id);
     }
 
     #endregion
@@ -725,9 +778,9 @@ public sealed class TableRestartTests
         var run = await _s.StartAsync();
         Rig();
         Rig();
-        await run.Tables.CreateAsync(Ann, "Ann", 10);
+        await run.Tables.CreateAsync(Ann, "Ann", TableGameKind.Poker, 10);
         await run.Tables.SitAsync(Bob, "Bob", 1, null);
-        await run.Tables.CreateAsync(Cid, "Cid", 10);
+        await run.Tables.CreateAsync(Cid, "Cid", TableGameKind.Poker, 10);
         await run.Tables.SitAsync(Dan, "Dan", 2, null);
         await run.Tables.TickAsync();
         _s.Store.Games[Key] = new SavedGame(Key, [9], DateTimeOffset.UtcNow);
