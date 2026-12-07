@@ -1,3 +1,4 @@
+using CasinoWeb.Data;
 using DiscordBot.Services.Logging;
 
 namespace CasinoWeb.Tables;
@@ -13,6 +14,7 @@ public sealed class Table(
     TableStakes stakes,
     ITableGame game,
     TableLedger ledger,
+    GameSaves saves,
     TimeProvider time,
     ITableNotifier notifier,
     ILoggingService logging,
@@ -31,6 +33,8 @@ public sealed class Table(
     private DateTimeOffset? _turnDeadline;
     private DateTimeOffset? _nextHandAt;
     private volatile bool _closed;
+    private volatile bool _rowDeleted;
+    private bool _saveFailing;
     private volatile TableSummary _summary = new(id, stakes, 0, game.MaxSeats, false);
 
     public int Id => id;
@@ -89,7 +93,7 @@ public sealed class Table(
         }
 
         _seats[seat] = new TableSeat(seat, userId, name);
-        await PushAsync();
+        await SaveAndPushAsync();
         return new TableResult(TableStatus.Ok, BuildView(userId));
     });
 
@@ -103,7 +107,7 @@ public sealed class Table(
 
         RemoveSeat(seat);
         await AfterChangeAsync(resetClock: false);
-        await PushAsync();
+        await SaveAndPushAsync();
         return new TableResult(TableStatus.Ok);
     });
 
@@ -122,7 +126,7 @@ public sealed class Table(
 
         _aiCount++;
         _seats[free[0]] = new TableSeat(free[0], null, $"AI {_aiCount}");
-        await PushAsync();
+        await SaveAndPushAsync();
         return new TableResult(TableStatus.Ok, BuildView(userId));
     });
 
@@ -135,7 +139,7 @@ public sealed class Table(
 
         RemoveSeat(seat);
         await AfterChangeAsync(resetClock: false);
-        await PushAsync();
+        await SaveAndPushAsync();
         return new TableResult(TableStatus.Ok, BuildView(userId));
     });
 
@@ -214,7 +218,7 @@ public sealed class Table(
         hand.Participants[seat.Number].Reserved += quote.Cost;
         seat.MissedTurns = 0;
         await AfterChangeAsync(resetClock: true);
-        await PushAsync();
+        await SaveAndPushAsync();
         return new TableResult(TableStatus.Ok, BuildView(userId));
     });
 
@@ -236,7 +240,7 @@ public sealed class Table(
         game.LimitStake(seat.Number, balance);
         await logging.LogChannelAndFile($"{Log}: user {userId} cannot cover the action, {Where(_hand!.Number)}: stake lowered to {balance} more tokens");
         await AfterChangeAsync(resetClock: false);
-        await PushAsync();
+        await SaveAndPushAsync();
         return new TableResult(TableStatus.Refused, BuildView(userId), TableRefusal.InsufficientBalance);
     }
 
@@ -263,12 +267,26 @@ public sealed class Table(
             }
         }
 
+        // A finished hand whose save failed was not paid: the settlement is tried again before anything else happens at the table.
+        var seatsChanged = changed;
+        changed |= IsUnsettled;
         if (changed)
         {
             await AfterChangeAsync(resetClock: false);
             if (Closed)
             {
-                await PushAsync();
+                await SaveAndPushAsync();
+                return;
+            }
+
+            // The save failed again: that was this tick's one attempt. Only a seat that stood up is news to the clients.
+            if (IsUnsettled)
+            {
+                if (seatsChanged)
+                {
+                    await PushAsync();
+                }
+
                 return;
             }
         }
@@ -299,7 +317,7 @@ public sealed class Table(
                 acted = true;
             }
         }
-        else if (!game.IsRunning && casinoOpen && (_nextHandAt is null || now >= _nextHandAt))
+        else if (!game.IsRunning && !IsUnsettled && casinoOpen && (_nextHandAt is null || now >= _nextHandAt))
         {
             var before = _handNumber;
             await StartHandAsync();
@@ -309,7 +327,7 @@ public sealed class Table(
         if (changed || acted)
         {
             await AfterChangeAsync(resetClock: acted);
-            await PushAsync();
+            await SaveAndPushAsync();
         }
     });
 
@@ -425,7 +443,8 @@ public sealed class Table(
             }
         }
 
-        if (!HasHuman && !Closed)
+        // An unpaid hand keeps its table open until the next tick has paid it.
+        if (!HasHuman && !Closed && !IsUnsettled)
         {
             Close();
         }
@@ -448,9 +467,18 @@ public sealed class Table(
         }
     }
 
-    /// <summary>Credits each human player their winnings and records the net result of everyone who put tokens in.</summary>
+    /// <summary>
+    /// Saves the finished hand, then credits each human player their winnings and records the net result of everyone who put
+    /// tokens in. The save comes first, so a restart after a payment finds the hand finished; when it fails nobody is paid, the
+    /// hand stays unsettled and the next tick tries again.
+    /// </summary>
     private async Task SettleAsync(ActiveHand hand)
     {
+        if (!await PersistAsync())
+        {
+            return;
+        }
+
         hand.Settled = true;
         var winnings = game.Winnings;
         foreach (var participant in hand.Participants.Values)
@@ -490,16 +518,44 @@ public sealed class Table(
                 }
             }
         }
+        else if (IsUnsettled && _hand is { } unpaid)
+        {
+            await LogOwedAsync(unpaid);
+            unpaid.Settled = true;
+        }
 
         if (!Closed)
         {
             Close();
         }
 
-        await PushAsync();
+        await SaveAndPushAsync();
     });
 
+    /// <summary>
+    /// The table closes with a finished hand nobody was paid for (its save kept failing). The bets stay in play and the next start
+    /// gives each one back, so the winnings are logged for an admin: credit only what they owe above that.
+    /// </summary>
+    private async Task LogOwedAsync(ActiveHand hand)
+    {
+        var winnings = game.Winnings;
+        foreach (var participant in hand.Participants.Values)
+        {
+            if (participant.UserId is { } userId && participant.Reserved > 0)
+            {
+                var owed = winnings?.GetValueOrDefault(participant.Seat) ?? 0;
+                await logging.LogChannelAndFile(
+                    $"{Log}: ERROR {Where(hand.Number)}: the finished hand was never saved, so it was not paid: user {userId} is owed {owed} tokens and staked {participant.Reserved}. " +
+                    $"The bet stays in play and the next start gives back {participant.Reserved} tokens: credit {Math.Max(0, owed - participant.Reserved)} more with /admin casino tokens-add (owed minus what comes back).",
+                    ExtendedLogSeverity.Error);
+            }
+        }
+    }
+
     #region Helpers
+
+    /// <summary>A finished hand that was not paid yet because its save failed.</summary>
+    private bool IsUnsettled => _hand is { Settled: false } && !game.IsRunning;
 
     private bool HasHuman => _seats.Any(s => s?.UserId is not null);
 
@@ -542,6 +598,84 @@ public sealed class Table(
                 seatReleased(userId);
             }
         }
+    }
+
+    /// <summary>The whole table as it is saved. Call it inside the gate.</summary>
+    public TableSnapshot Snapshot() => new(
+        id,
+        stakes,
+        [.. _seats.OfType<TableSeat>().Select(s => new SeatSnapshot(s.Number, s.UserId, s.Name, s.MissedTurns, s.StandUpAfterHand))],
+        _handNumber,
+        _aiCount,
+        _hand is null
+            ? null
+            : new HandSnapshot(
+                _hand.Number,
+                [.. _hand.Participants.Values.OrderBy(p => p.Seat).Select(p => new ParticipantSnapshot(p.Seat, p.UserId, p.Reserved))],
+                !game.IsRunning,
+                _hand.Settled),
+        game.Snapshot());
+
+    /// <summary>
+    /// Writes the table's saved state, or deletes it once the table is closed. A failure is logged when it starts (not on each
+    /// retry): the next change writes the whole table again.
+    /// </summary>
+    /// <returns>Whether the store has the table as it is now.</returns>
+    private async Task<bool> PersistAsync()
+    {
+        if (_closed && _rowDeleted)
+        {
+            return true;
+        }
+
+        try
+        {
+            if (_closed)
+            {
+                await saves.DeleteAsync(GameKeys.Poker(id));
+                _rowDeleted = true;
+            }
+            else
+            {
+                await saves.SaveAsync(GameKeys.Poker(id), Snapshot(), time.GetUtcNow());
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_saveFailing)
+            {
+                _saveFailing = true;
+                await logging.LogChannelAndFile(
+                    $"{Log}: ERROR saving table {id}: {ex.Message}. The next change saves it again; a finished hand is not paid until it is saved.", ExtendedLogSeverity.Error);
+            }
+
+            return false;
+        }
+
+        if (_saveFailing)
+        {
+            _saveFailing = false;
+            await logging.LogChannelAndFile($"{Log}: table {id} is saved again");
+        }
+
+        return true;
+    }
+
+    /// <summary>The table is closed but its saved row could not be deleted yet; <see cref="TableService"/> retries on each tick.</summary>
+    internal bool RowDeletePending => _closed && !_rowDeleted;
+
+    internal Task RetryDeleteAsync() => RunAsync(async () =>
+    {
+        if (RowDeletePending)
+        {
+            await PersistAsync();
+        }
+    });
+
+    private async Task SaveAndPushAsync()
+    {
+        await PersistAsync();
+        await PushAsync();
     }
 
     private async Task PushAsync()

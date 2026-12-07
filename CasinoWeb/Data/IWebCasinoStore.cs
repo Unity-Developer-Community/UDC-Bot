@@ -14,6 +14,16 @@ public static class StakeKeys
     public static string Slots(string userId) => $"slots:{userId}";
 }
 
+/// <summary>The keys of the saved games (<c>casino_web_games</c>): one row per game, rewritten as it changes.</summary>
+public static class GameKeys
+{
+    /// <summary>One row per table; the hand inside it is identified by its hand number.</summary>
+    public static string Poker(int tableId) => $"poker:{tableId}";
+}
+
+/// <summary>A saved game as the database holds it: <see cref="State"/> is protected, see <c>GameSaves</c>.</summary>
+public sealed record SavedGame(string Game, byte[] State, DateTimeOffset UpdatedAt);
+
 /// <summary>
 /// The web casino's own money record: every token the casino takes from a balance for a game is also written as a bet in
 /// play (<c>casino_web_stakes</c>), in the same database transaction as the balance change. Paying a game out or giving it
@@ -62,6 +72,15 @@ public interface IWebCasinoStore
     Task<long> DiscardAsync(string userId, string game, long amount);
 
     Task<IReadOnlyList<Stake>> GetStakesAsync();
+
+    /// <summary>Writes a game's saved state, replacing the one before it.</summary>
+    /// <param name="updatedAt">When the state was saved, by the caller's clock; a restore compares it with the time it runs.</param>
+    Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt);
+
+    /// <summary>Deletes a game's saved state; nothing happens when it has none.</summary>
+    Task DeleteGameAsync(string game);
+
+    Task<IReadOnlyList<SavedGame>> GetGamesAsync();
 
     /// <summary>Deletes every saved game.</summary>
     Task DeleteAllGamesAsync();

@@ -1,6 +1,6 @@
 # #418 Web casino: restart safely, losing no game in progress
 
-Status: approved (the two new tables included); #418.1 committed; #418.2 next.
+Status: approved (the two new tables included); #418.1 and #418.2 committed; #418.3 next.
 
 ## Goal
 
@@ -81,10 +81,18 @@ Decided during the run: the start-up step is the hosted service `StartupRecovery
 
 ### #418.2 Poker saves
 
-- [ ] `PokerTableGame` journal, `Table.Snapshot()`, the protected save after every change and the finished-hand save before payment (AC6), hand-keyed stakes; unit tests of the snapshot content and of AC6.
+- [x] `PokerTableGame` journal, `Table.Snapshot()`, the protected save after every change and the finished-hand save before payment (AC6), hand-keyed stakes; unit tests of the snapshot content and of AC6.
 
 Visible after: nothing: tables are saved but not yet restored.
 Needs you: nothing.
+
+Decided during the run: the saved-game store is three more members of `IWebCasinoStore` (`SaveGameAsync`, `DeleteGameAsync`, `GetGamesAsync`; `SavedGame` = key, protected bytes, `UpdatedAt`) rather than a second interface, and the caller passes `UpdatedAt` from its own `TimeProvider`, so #418.3's 10-minute check (AC7) runs on the test clock. Alternative: a separate `IGameStore`, or the database's `now()`. To change: move the three members to their own interface and register it next to the store.
+Decided during the run: `GameSaves` (`CasinoWeb/Data/`) is generic (`SaveAsync<T>`, `Read<T>`, `DeleteAsync`), so #418.4's blackjack and slots saves reuse it. It writes `{Version, State}` as JSON, protected with `IDataProtector` purpose `casino-games`; `Read` throws `SavedGameException` for other keys, corrupt bytes or an unknown version, which #418.3 turns into "drop the game, give its bets back" (AC11). Alternative: a poker-only saver. To change: inline it in `Table`.
+Decided during the run: the snapshot is `TableSnapshot` (`Tables/TableSnapshot.cs`) with a polymorphic `GameSnapshot` from `ITableGame.Snapshot()` (a new interface member); the poker one holds the button, the previous button and a `PokerHandRecord` (seats and stakes, button, blinds, the whole deck, the journal of `PokerMove`s), whose `Replay()` rebuilds the `HoldemHand` and throws when a journaled move is refused: #418.3 calls it, and `PokerTableGameJournalTests` proves it matches the live hand at each street and at showdown. `CapStake` is journaled only when it lowers a stake of a running hand. The finished hand stays in the snapshot until the next deal (`Finished`, `Settled`). Alternative: serialize `HoldemHand`'s state directly (then an engine change breaks saves silently). To change: replace `PokerHandRecord`.
+Decided during the run: `Table` saves in `SaveAndPushAsync` (every change except an away flip or a watch, which the snapshot does not hold) and deletes the row once closed, including on a graceful stop. A hand finished while the store fails is not paid: `SettleAsync` saves first, the tick retries (`IsUnsettled`), no new hand is dealt, and the table stays open even when its last human left, until the payment goes through. A failed save is logged once (`WebPoker: ERROR saving table N`) and once more when saving works again, not every second, so an outage does not flood the log channel. A graceful stop with such an unpaid finished hand still gives nothing back (the bets stay in play for the next start's give-back); #418.3 reworks the stop. Alternative: log every failure. To change: drop the `_saveFailing` flag in `Table.PersistAsync`.
+Decided during the run: after review, a closed table whose row delete failed is kept by `TableService` (`_undeleted`) and `Table.RetryDeleteAsync` runs on each tick until it works (the delete is idempotent; table ids are never reused, so a retry cannot hit a newer table). Alternative: leave the stale row for the next start's `DeleteAllGamesAsync` (not true once #418.3 restores from it). To change: drop `_undeleted`.
+Decided during the run: while a finished hand is unsettled, a tick makes exactly one save attempt (inside `SettleAsync`) and pushes only when a seat stood up that tick; `StopAsync` with such a hand logs per human participant what is owed, what stays in play (the bet, which the next start gives back) and the amount to credit above it, `max(0, owed - staked)`, then closes. Alternative: give back at stop what the hand would pay (needs the save to work). To change: `Table.LogOwedAsync`.
+Decided during the run: hand-keyed stakes (`poker:<table>:<hand>`) were already done in #418.1, so this item adds none.
 
 ### #418.3 Poker tables survive a restart
 

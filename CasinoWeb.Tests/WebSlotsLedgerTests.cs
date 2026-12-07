@@ -213,6 +213,9 @@ public sealed class WebSlotsLedgerTests
         public Task<long> GiveBackAsync(string userId, string game, long? amount = null) => inner.GiveBackAsync(userId, game, amount);
         public Task<long> DiscardAsync(string userId, string game, long amount) => throw new InvalidOperationException("The database is down.");
         public Task<IReadOnlyList<Stake>> GetStakesAsync() => inner.GetStakesAsync();
+        public Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt) => inner.SaveGameAsync(game, state, updatedAt);
+        public Task DeleteGameAsync(string game) => inner.DeleteGameAsync(game);
+        public Task<IReadOnlyList<SavedGame>> GetGamesAsync() => inner.GetGamesAsync();
         public Task DeleteAllGamesAsync() => inner.DeleteAllGamesAsync();
     }
 }

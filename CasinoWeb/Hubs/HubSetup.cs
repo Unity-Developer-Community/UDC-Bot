@@ -46,6 +46,7 @@ public static class HubSetup
     private static IServiceCollection AddCasinoTables(this IServiceCollection services)
     {
         services.AddSingleton<PresenceTracker>();
+        services.AddSingleton<GameSaves>();
         services.AddSingleton<TableLedger>();
         services.AddSingleton<ITableNotifier, HubTableNotifier>();
         // A fresh game per table; the tests replace it to deal fixed cards.

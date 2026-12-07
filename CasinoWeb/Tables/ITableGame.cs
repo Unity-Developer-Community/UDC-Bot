@@ -48,6 +48,9 @@ public interface ITableGame
     /// <summary>The player can put in only <paramref name="tokensLeft"/> more tokens (their balance changed under them).</summary>
     void LimitStake(int seat, long tokensLeft);
 
+    /// <summary>The game's own state for the saved table: its setup and every accepted call of the hand it holds.</summary>
+    GameSnapshot Snapshot();
+
     /// <summary>The hand as the viewer at <paramref name="viewerSeat"/> (or a watcher, when <c>null</c>) may see it.</summary>
     HandView? View(int? viewerSeat);
 }

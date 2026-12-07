@@ -15,8 +15,6 @@ public sealed class FakeWebCasinoStore(FakeCasinoRepo repo) : IWebCasinoStore
 
     public bool TablesEnsured { get; private set; }
 
-    public int DeletedGamesCount { get; private set; }
-
     /// <summary>The bets in play, as the start-up recovery would find them.</summary>
     public List<Stake> Stakes
     {
@@ -56,6 +54,8 @@ public sealed class FakeWebCasinoStore(FakeCasinoRepo repo) : IWebCasinoStore
 
     public Task<bool> TryDebitAsync(string userId, string game, long amount) => RunAsync(async () =>
     {
+        if (FailDebits)
+            throw new InvalidOperationException("The database is down.");
         if (await repo.TryDebitTokens(userId, amount, DateTime.UtcNow) is null)
             return false;
         _stakes[(game, userId)] = _stakes.GetValueOrDefault((game, userId)) + amount;
@@ -102,11 +102,51 @@ public sealed class FakeWebCasinoStore(FakeCasinoRepo repo) : IWebCasinoStore
 
     public Task<IReadOnlyList<Stake>> GetStakesAsync() => Task.FromResult<IReadOnlyList<Stake>>(Stakes);
 
-    public Task DeleteAllGamesAsync()
+    /// <summary>The saved games, by key.</summary>
+    public Dictionary<string, SavedGame> Games { get; } = [];
+
+    /// <summary>Every <see cref="SaveGameAsync"/> that succeeded, with its bytes and how many bets were in play at that moment (to tell what was paid before it).</summary>
+    public List<(string Game, byte[] State, int StakesInPlay)> SaveLog { get; } = [];
+
+    /// <summary>While set, saving a game throws, as an unreachable database does.</summary>
+    public bool FailSaves { get; set; }
+
+    /// <summary>While set, deleting a game throws.</summary>
+    public bool FailDeletes { get; set; }
+
+    /// <summary>While set, taking tokens for a game throws, as when the database drops between the balance read and the debit.</summary>
+    public bool FailDebits { get; set; }
+
+    /// <summary>Every <see cref="SaveGameAsync"/> call, the failed ones included.</summary>
+    public int SaveAttempts { get; private set; }
+
+    public int DeletedGamesCount { get; private set; }
+
+    public Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt) => RunAsync(() =>
+    {
+        SaveAttempts++;
+        if (FailSaves)
+            throw new InvalidOperationException("The database is down.");
+        Games[game] = new SavedGame(game, state, updatedAt);
+        SaveLog.Add((game, state, _stakes.Count));
+        return Task.FromResult(true);
+    });
+
+    public Task DeleteGameAsync(string game) => RunAsync(() =>
+    {
+        if (FailDeletes)
+            throw new InvalidOperationException("The database is down.");
+        return Task.FromResult(Games.Remove(game));
+    });
+
+    public Task<IReadOnlyList<SavedGame>> GetGamesAsync() => RunAsync(() => Task.FromResult<IReadOnlyList<SavedGame>>([.. Games.Values]));
+
+    public Task DeleteAllGamesAsync() => RunAsync(() =>
     {
         DeletedGamesCount++;
-        return Task.CompletedTask;
-    }
+        Games.Clear();
+        return Task.FromResult(true);
+    });
 
     private async Task<long> PayAsync(string userId, long credited, long recordedAmount, Dictionary<string, string> details)
     {

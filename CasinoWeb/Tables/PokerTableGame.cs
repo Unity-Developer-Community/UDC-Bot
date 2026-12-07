@@ -10,6 +10,8 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
     private HoldemHand? _hand;
     private int _button = -1;
     private int _previousButton = -1;
+    private PokerHandRecord? _record;
+    private readonly List<PokerMove> _journal = [];
 
     public string Name => "Texas Hold'em";
 
@@ -30,7 +32,11 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
         var ordered = seats.OrderBy(s => s.Seat).ToList();
         // The button moves clockwise to the next seat dealt in.
         var button = ordered.Find(s => s.Seat > _button)?.Seat ?? ordered[0].Seat;
-        _hand = new HoldemHand([.. ordered.Select(s => new HoldemSeat(s.Seat, s.Stake))], button, stakes.SmallBlind, stakes.BigBlind, _shuffle());
+        var holdemSeats = ordered.Select(s => new HoldemSeat(s.Seat, s.Stake)).ToList();
+        var deck = _shuffle();
+        _hand = new HoldemHand(holdemSeats, button, stakes.SmallBlind, stakes.BigBlind, deck);
+        _record = new PokerHandRecord(holdemSeats, button, stakes.SmallBlind, stakes.BigBlind, [.. deck], []);
+        _journal.Clear();
         _previousButton = _button;
         _button = button;
         return _hand.Players.Where(p => p.Committed > 0).ToDictionary(p => p.Seat, p => p.Committed);
@@ -39,8 +45,13 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
     public void Cancel()
     {
         _hand = null;
+        _record = null;
+        _journal.Clear();
         _button = _previousButton;
     }
+
+    public GameSnapshot Snapshot() =>
+        new PokerGameSnapshot(_button, _previousButton, _record is null ? null : _record with { Moves = [.. _journal] });
 
     public ActionQuote Price(int seat, TableAction action)
     {
@@ -82,8 +93,16 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
         }
     }
 
-    public bool Act(int seat, TableAction action) =>
-        _hand is not null && Parse(action.Kind) is { } kind && _hand.Act(seat, kind, action.Amount).Accepted;
+    public bool Act(int seat, TableAction action)
+    {
+        if (_hand is null || Parse(action.Kind) is not { } kind || !_hand.Act(seat, kind, action.Amount).Accepted)
+        {
+            return false;
+        }
+
+        _journal.Add(new PokerMove(PokerMoveKind.Act, seat, kind, action.Amount));
+        return true;
+    }
 
     public TableAction TimeoutAction(int seat) =>
         new(_hand!.Options!.Kinds.Contains(HoldemActionKind.Check) ? "check" : "fold");
@@ -91,12 +110,21 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
     public TableAction AiAction(int seat) =>
         new(_hand!.Options!.Kinds.Contains(HoldemActionKind.Check) ? "check" : "call");
 
-    public bool Forfeit(int seat) => _hand?.Forfeit(seat) ?? false;
+    public bool Forfeit(int seat)
+    {
+        if (!(_hand?.Forfeit(seat) ?? false))
+        {
+            return false;
+        }
+
+        _journal.Add(new PokerMove(PokerMoveKind.Forfeit, seat));
+        return true;
+    }
 
     public void LimitStake(int seat, long tokensLeft)
     {
         var player = _hand?.PlayerAt(seat);
-        if (player is null)
+        if (player is null || _hand!.IsComplete)
         {
             return;
         }
@@ -104,7 +132,8 @@ public sealed class PokerTableGame(TableStakes stakes, Func<IReadOnlyList<Card>>
         var newStake = player.Committed + Math.Max(0, tokensLeft);
         if (newStake < player.Stake)
         {
-            _hand!.CapStake(seat, newStake);
+            _hand.CapStake(seat, newStake);
+            _journal.Add(new PokerMove(PokerMoveKind.CapStake, seat, Amount: newStake));
         }
     }
 

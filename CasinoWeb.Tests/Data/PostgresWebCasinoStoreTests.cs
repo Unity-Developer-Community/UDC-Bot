@@ -391,6 +391,37 @@ public class PostgresWebCasinoStoreTests(WebCasinoDatabaseFixture db) : IClassFi
     }
 
     [Fact]
+    public async Task SavingAGame_ReplacesItsStateAndKeepsTheSaveTime()
+    {
+        var game = NewGame();
+        var first = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var second = DateTimeOffset.UtcNow;
+
+        await Store.SaveGameAsync(game, [1, 2, 3], first);
+        await Store.SaveGameAsync(game, [4, 5], second);
+
+        var saved = Assert.Single(await Store.GetGamesAsync(), g => g.Game == game);
+        Assert.Equal([4, 5], saved.State);
+        Assert.InRange((saved.UpdatedAt - second).Duration(), TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public async Task DeletingAGame_RemovesOnlyThatGame()
+    {
+        var kept = NewGame();
+        var deleted = NewGame();
+        await Store.SaveGameAsync(kept, [1], DateTimeOffset.UtcNow);
+        await Store.SaveGameAsync(deleted, [2], DateTimeOffset.UtcNow);
+
+        await Store.DeleteGameAsync(deleted);
+        await Store.DeleteGameAsync(deleted);
+
+        var games = (await Store.GetGamesAsync()).Select(g => g.Game).ToList();
+        Assert.Contains(kept, games);
+        Assert.DoesNotContain(deleted, games);
+    }
+
+    [Fact]
     public async Task DeletingTheSavedGames_EmptiesTheGamesTable()
     {
         await ExecuteAsync(

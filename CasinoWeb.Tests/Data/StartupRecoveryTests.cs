@@ -117,6 +117,9 @@ public sealed class StartupRecoveryTests
         public Task<long> DiscardAsync(string userId, string game, long amount) => throw new NotSupportedException();
         public Task<long> CreditAsync(string userId, long credited, long recordedAmount, Dictionary<string, string> details) => throw new NotSupportedException();
         public Task<long> GiveBackAsync(string userId, string game, long? amount = null) => throw new NotSupportedException();
+        public Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt) => throw new NotSupportedException();
+        public Task DeleteGameAsync(string game) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SavedGame>> GetGamesAsync() => throw new NotSupportedException();
         public Task DeleteAllGamesAsync() => throw new NotSupportedException();
     }
 }

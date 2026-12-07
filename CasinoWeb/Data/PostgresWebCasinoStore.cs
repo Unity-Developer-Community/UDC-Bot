@@ -108,11 +108,35 @@ public sealed class PostgresWebCasinoStore : IWebCasinoStore
         return (await connection.QuerySqlAsync<Stake>($"SELECT Game, UserId, Amount FROM {StakesTable} ORDER BY Game, UserId")).ToList();
     }
 
+    public async Task SaveGameAsync(string game, byte[] state, DateTimeOffset updatedAt)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.ExecuteSqlAsync($"""
+            INSERT INTO {GamesTable} (Game, State, UpdatedAt) VALUES (@game, @state, @updatedAt)
+            ON CONFLICT (Game) DO UPDATE SET State = EXCLUDED.State, UpdatedAt = EXCLUDED.UpdatedAt
+            """, new { game, state, updatedAt = updatedAt.UtcDateTime });
+    }
+
+    public async Task DeleteGameAsync(string game)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.ExecuteSqlAsync($"DELETE FROM {GamesTable} WHERE Game = @game", new { game });
+    }
+
+    public async Task<IReadOnlyList<SavedGame>> GetGamesAsync()
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        var rows = await connection.QuerySqlAsync<GameRow>($"SELECT Game, State, UpdatedAt FROM {GamesTable} ORDER BY Game");
+        return [.. rows.Select(r => new SavedGame(r.Game, r.State, new DateTimeOffset(DateTime.SpecifyKind(r.UpdatedAt, DateTimeKind.Utc))))];
+    }
+
     public async Task DeleteAllGamesAsync()
     {
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.ExecuteSqlAsync($"DELETE FROM {GamesTable}");
     }
+
+    private sealed record GameRow(string Game, byte[] State, DateTime UpdatedAt);
 
     private async Task<DbConnectionWrapper> OpenAsync()
     {

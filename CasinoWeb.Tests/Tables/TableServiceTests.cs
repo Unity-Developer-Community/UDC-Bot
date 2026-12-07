@@ -6,6 +6,7 @@ using CasinoWeb.Tests.Poker;
 using DiscordBot.Domain;
 using DiscordBot.Services.Fun.Casino;
 using DiscordBot.Settings;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 
 namespace CasinoWeb.Tests.Tables;
@@ -38,7 +39,7 @@ public sealed class TableServiceTests
         _store = new FakeWebCasinoStore(_database.Repo);
         var ledger = new TableLedger(new CasinoService(_database, _logging, _settings), _store, _logging);
         _tables = new TableService(
-            ledger, _settings, Options.Create(_host), _clock, _logging, new PresenceTracker(), _notifier,
+            ledger, new GameSaves(_store, new EphemeralDataProtectionProvider()), _settings, Options.Create(_host), _clock, _logging, new PresenceTracker(), _notifier,
             stakes => new ActRefusingGame(new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()), () => _refuseActs));
     }
 
@@ -893,6 +894,7 @@ public sealed class TableServiceTests
         public TableAction AiAction(int seat) => inner.AiAction(seat);
         public bool Forfeit(int seat) => inner.Forfeit(seat);
         public void LimitStake(int seat, long tokensLeft) => inner.LimitStake(seat, tokensLeft);
+        public GameSnapshot Snapshot() => inner.Snapshot();
         public HandView? View(int? viewerSeat) => inner.View(viewerSeat);
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using CasinoWeb.Configuration;
+using CasinoWeb.Data;
 using DiscordBot.Services.Fun.Casino;
 using DiscordBot.Services.Logging;
 using DiscordBot.Settings;
@@ -14,6 +15,7 @@ namespace CasinoWeb.Tables;
 /// </summary>
 public sealed class TableService(
     TableLedger ledger,
+    GameSaves saves,
     BotSettings settings,
     IOptions<CasinoHostOptions> options,
     TimeProvider time,
@@ -23,6 +25,9 @@ public sealed class TableService(
     Func<TableStakes, ITableGame> newGame)
 {
     private readonly ConcurrentDictionary<int, Table> _tables = new();
+
+    // Closed tables whose saved row could not be deleted: a stale row would bring the table back at the next restore.
+    private readonly ConcurrentDictionary<int, Table> _undeleted = new();
 
     // One seat per member: claimed before the table is asked, so two calls at once cannot seat the same member twice.
     private readonly ConcurrentDictionary<ulong, int> _seatOf = new();
@@ -64,7 +69,7 @@ public sealed class TableService(
             }
 
             var id = ++_nextId;
-            table = new Table(id, stakes, newGame(stakes), ledger, time, notifier, logging, user => _seatOf.TryRemove(new KeyValuePair<ulong, int>(user, id)));
+            table = new Table(id, stakes, newGame(stakes), ledger, saves, time, notifier, logging, user => _seatOf.TryRemove(new KeyValuePair<ulong, int>(user, id)));
             _tables[id] = table;
             _seatOf[userId] = id;
         }
@@ -247,6 +252,15 @@ public sealed class TableService(
     public async Task TickAsync()
     {
         var open = settings.Casino.Enabled && !_stopped;
+        foreach (var table in _undeleted.Values.OrderBy(t => t.Id))
+        {
+            await table.RetryDeleteAsync();
+            if (!table.RowDeletePending)
+            {
+                _undeleted.TryRemove(table.Id, out _);
+            }
+        }
+
         foreach (var table in _tables.Values.OrderBy(t => t.Id))
         {
             try
@@ -299,6 +313,11 @@ public sealed class TableService(
 
             if (removed)
             {
+                if (table.RowDeletePending)
+                {
+                    _undeleted[table.Id] = table;
+                }
+
                 foreach (var (user, watched) in _watching)
                 {
                     if (watched == table.Id)
