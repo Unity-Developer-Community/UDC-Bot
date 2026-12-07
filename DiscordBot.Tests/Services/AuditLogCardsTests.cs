@@ -1,4 +1,5 @@
 using Discord;
+using DiscordBot.Services.Moderation;
 using DiscordBot.Services.Server;
 
 namespace DiscordBot.Tests.Services;
@@ -195,27 +196,84 @@ public class AuditLogCardsTests
     }
 
     [Fact]
-    public void ImageSpamReportCard_ShowsActionsAndCopiedImages()
+    public void ImageSpamReportCard_ShowsActionsAndCopiedImage()
     {
         var report = new AuditLogCards.ImageSpamReport(
-            User, 4, 15,
+            User, "exactly 1 image in 4 channels", 15,
             [
                 new AuditLogCards.SpamMessage(10, 1001, "free nitro https://scam.example", ["1.png", "2.png", "3.png", "4.png"]),
                 new AuditLogCards.SpamMessage(20, 1002, new string('x', 5000), ["1.png", "2.png", "3.png", "4.png"]),
             ],
-            2, [], "✅ 24 hours", ["attachment://spam-1.png", "attachment://spam-2.png"], null);
+            2, [], "✅ 24 hours", ["attachment://spam.jpg"], "Showing 1 of 4 images, picked at random and resized.");
 
         var card = AuditLogCards.ImageSpamReportCard(report, Now);
         var text = Text(card);
 
         Assert.True(text.Length <= AuditCard.DiscordTextLimit, $"Card text was {text.Length} chars");
         Assert.Contains("User ID: `123456789012345678`", text);
+        Assert.Contains("Posted 2 messages within 15 minutes: exactly 1 image in 4 channels.", text);
         Assert.Contains("**Timeout:** ✅ 24 hours", text);
         Assert.Contains("**Deleted:** 2 of 2 messages", text);
         Assert.Contains("<#10>", text);
         Assert.Contains("Message IDs: 1001, 1002", text);
+        Assert.Contains("One image from the last message", text);
+        Assert.Contains("Showing 1 of 4 images", text);
 
         var gallery = Assert.Single(card.Components.OfType<ContainerComponent>().Single().Components.OfType<MediaGalleryComponent>());
-        Assert.Equal(2, gallery.Items.Count);
+        Assert.Single(gallery.Items);
+        Assert.Contains("remove the timeout from the member's profile", text);
+        Assert.DoesNotContain("False positive button", text);
+    }
+
+    [Fact]
+    public void ImageSpamReportCard_WithAnAlert_PointsToTheFalsePositiveButtonOrTheProfile()
+    {
+        var report = new AuditLogCards.ImageSpamReport(
+            User, "rule", 15, [new AuditLogCards.SpamMessage(10, 1001, "", ["1.png"])], 1, [], "✅ 24 hours", [], null, AlertPosted: true);
+
+        var text = Text(AuditLogCards.ImageSpamReportCard(report, Now));
+
+        Assert.Contains("use the False positive button on the AutoMod alert, or remove the timeout from the member's profile", text);
+    }
+
+    [Fact]
+    public void ImageSpamAlertCard_ShowsHistoryReportLinkAndThreeButtons()
+    {
+        var alert = new AuditLogCards.ImageSpamAlert(
+            User, Now.AddDays(-2), Now.AddDays(-90), "exactly 1 image in 4 channels", 4, 15, "✅ 24 hours",
+            "https://discord.com/channels/1/2/3",
+            ["**Message history**", "No earlier messages"]);
+
+        var card = AuditLogCards.ImageSpamAlertCard(alert);
+        var text = Text(card);
+
+        Assert.True(text.Length <= AuditCard.DiscordTextLimit);
+        Assert.Contains("Image spam guard triggered", text);
+        Assert.Contains($"Joined <t:{Now.AddDays(-2).ToUnixTimeSeconds()}:R>", text);
+        Assert.Contains($"Account created <t:{Now.AddDays(-90).ToUnixTimeSeconds()}:R>", text);
+        Assert.Contains("Posted 4 messages within 15 minutes: exactly 1 image in 4 channels.", text);
+        Assert.Contains("**Timeout:** ✅ 24 hours", text);
+        Assert.Contains("[See full report](https://discord.com/channels/1/2/3)", text);
+        Assert.Contains("No earlier messages", text);
+
+        var container = card.Components.OfType<ContainerComponent>().Single();
+        var buttons = container.Components.OfType<ActionRowComponent>().Single().Components.OfType<ButtonComponent>().ToList();
+        Assert.Equal(
+            [("Ignore", "imgspam:ignore:123456789012345678", ButtonStyle.Secondary),
+             ("Ban", "imgspam:ban:123456789012345678", ButtonStyle.Danger),
+             ("False positive", "imgspam:unmute:123456789012345678", ButtonStyle.Success)],
+            buttons.Select(b => (b.Label, b.CustomId, b.Style)));
+    }
+
+    [Fact]
+    public void ImageSpamAlertCard_WithoutReportOrJoinDate_OmitsThem()
+    {
+        var alert = new AuditLogCards.ImageSpamAlert(User, null, Now.AddDays(-1), "rule", 4, 15, "❌ not timed out", null, ["**Message history**"]);
+
+        var text = Text(AuditLogCards.ImageSpamAlertCard(alert));
+
+        Assert.DoesNotContain("See full report", text);
+        Assert.DoesNotContain("Joined", text);
+        Assert.Contains("Account created", text);
     }
 }

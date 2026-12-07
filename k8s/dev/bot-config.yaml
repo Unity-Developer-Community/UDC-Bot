@@ -28,10 +28,13 @@ data:
                 "BotCommands": { "desc": "Bot-Commands Channel", "id": "599583999379243008" },
                 "UnityNews": { "desc": "Unity News Channel", "id": "1022102744552710154" },
                 "UnityReleases": { "desc": "Unity Releases Channel", "id": "1022102744552710154" },
+                "UnityDiscussion": { "desc": "Unity discussion channel", "id": "1570702838030671953" },
                 "Rules": { "desc": "The Rules", "id": "825932695698669618" },
                 "Recruitment": { "desc": "Channel for job postings", "id": "1134672948356202678" },
                 "GenericHelp": { "desc": "Unity-Help Channel", "id": "1028254982748778516" },
                 "BirthdayAnnouncement": { "desc": "Channel for birthday announcements", "id": "566084539664039944" },
+                "AutoMod": { "desc": "AutoMod channel, shared with Wick and Discord AutoMod", "id": "1568202733918355576" },
+                "MessageAudit": { "desc": "Message edit/delete log", "id": "1568799872365101187" },
                 "ComplaintCategoryId": "874631331810799626",
                 "ComplaintPrefix": "Complaint",
                 "ClosedComplaintCategoryId": "0",
@@ -90,7 +93,10 @@ data:
 
             "ImageSpamGuard": {
                 "Enabled": true,
-                "ImageCount": 4,
+                "SingleImage": { "Enabled": true, "Channels": 4 },
+                "FourImages": { "Enabled": true, "Channels": 2 },
+                "OtherCount": { "Enabled": true, "Channels": 3 },
+                "Mixed": { "Enabled": true, "Channels": 6 },
                 "WindowMinutes": 15,
                 "TimeoutHours": 24
             }

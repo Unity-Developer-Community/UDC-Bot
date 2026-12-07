@@ -7,17 +7,16 @@ using DiscordBot.Settings;
 namespace DiscordBot.Services.Moderation;
 
 /// <summary>
-/// Catches the common scam wave: the same account posting messages with exactly N images
-/// (default 4) in quick succession. The first such message is only remembered; another one in a
-/// different channel within the window deletes every remembered message, times the member out and
-/// posts a report.
+/// Catches the common scam wave: the same account posting messages that are all images across
+/// several channels in quick succession (rules in <see cref="ImageSpamThresholds"/>). Messages below
+/// the thresholds are only remembered; the one that crosses one deletes every remembered message,
+/// times the member out, posts a report to the log channel and an alert card with the member's earlier
+/// messages and moderator buttons in the AutoMod channel (<see cref="ImageSpamAlertService"/>).
 /// </summary>
 public class ImageSpamGuardService
 {
     private const string ServiceName = "ImageSpamGuard";
-    private const string AuditLogReason = "Image spam guard: repeated multi-image posts";
-    // Stay under Discord's default 10 MB upload limit when copying images into the report.
-    private const long MaxCopyBytes = 8 * 1024 * 1024;
+    private const string AuditLogReason = "Image spam guard: image posts across several channels";
 
     private readonly DiscordSocketClient _client;
     private readonly ILoggingService _loggingService;
@@ -25,24 +24,30 @@ public class ImageSpamGuardService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ImageSpamGuardSettings _guardSettings;
     private readonly ulong _moderatorRoleId;
+    private readonly ImageSpamAlertService _alerts;
     private readonly ImageSpamTracker _tracker;
 
     public ImageSpamGuardService(DiscordSocketClient client, BotSettings settings, ILoggingService loggingService,
-        BotDeletionRegistry deletionRegistry, IHttpClientFactory httpClientFactory)
+        BotDeletionRegistry deletionRegistry, IHttpClientFactory httpClientFactory, ImageSpamAlertService alerts)
     {
         _client = client;
         _loggingService = loggingService;
         _deletionRegistry = deletionRegistry;
         _httpClientFactory = httpClientFactory;
+        _alerts = alerts;
         _guardSettings = settings.ImageSpamGuard;
         _moderatorRoleId = settings.Roles.Moderator;
-        _tracker = new ImageSpamTracker(TimeSpan.FromMinutes(Math.Max(1, _guardSettings.WindowMinutes)));
+        _tracker = new ImageSpamTracker(TimeSpan.FromMinutes(Math.Max(1, _guardSettings.WindowMinutes)), ImageSpamThresholds.From(_guardSettings));
 
         if (!_guardSettings.Enabled)
         {
             LoggingService.LogToConsole($"[{ServiceName}] Disabled in settings.", ExtendedLogSeverity.Info);
             return;
         }
+
+        if ((settings.Channels.AutoMod?.Id ?? 0) == 0)
+            LoggingService.LogToConsole($"[{ServiceName}] Channels.AutoMod is not configured: no alerts will be posted to AutoMod.",
+                ExtendedLogSeverity.Warning);
 
         client.MessageReceived += EventGuard.Guarded<SocketMessage>(MessageReceived, nameof(MessageReceived));
     }
@@ -57,17 +62,18 @@ public class ImageSpamGuardService
         var forwarded = userMessage.ForwardedMessages?.Select(f => f.Message).FirstOrDefault(m => m != null);
         var attachments = userMessage.Attachments.Count > 0 || forwarded == null ? userMessage.Attachments : forwarded.Attachments;
         var shapes = attachments.Select(a => new AttachmentShape(a.Filename, a.ContentType)).ToList();
-        if (!ImageSpamShape.Matches(shapes, null, _guardSettings.ImageCount))
+        var imageCount = ImageSpamShape.ImageCount(shapes, null);
+        if (imageCount < 1)
             return Task.CompletedTask;
 
         var text = string.IsNullOrWhiteSpace(message.Content) ? forwarded?.Content ?? string.Empty : message.Content;
-        var hit = new ImageSpamHit(message.Channel.Id, message.Id, DateTimeOffset.UtcNow, text, shapes.Select(s => s.Filename).ToList());
+        var hit = new ImageSpamHit(message.Channel.Id, message.Id, DateTimeOffset.UtcNow, text, shapes.Select(s => s.Filename).ToList(), imageCount);
         var result = _tracker.Record(member.Id, hit);
 
         switch (result.Outcome)
         {
             case ImageSpamOutcome.Triggered:
-                ActOnSpam(member, attachments, result.Hits).SafeFireAndForget(ServiceName);
+                ActOnSpam(member, attachments, result.Hits, result.Rule?.Description ?? "image spam").SafeFireAndForget(ServiceName);
                 break;
             case ImageSpamOutcome.AlreadyActioned:
                 DeleteHits(result.Hits).SafeFireAndForget(ServiceName);
@@ -81,12 +87,18 @@ public class ImageSpamGuardService
         || member.GuildPermissions.ManageMessages
         || (_moderatorRoleId != 0 && member.Roles.Any(r => r.Id == _moderatorRoleId));
 
-    private async Task ActOnSpam(SocketGuildUser member, IReadOnlyCollection<IAttachment> lastAttachments, IReadOnlyList<ImageSpamHit> hits)
+    private async Task ActOnSpam(SocketGuildUser member, IReadOnlyCollection<IAttachment> lastAttachments, IReadOnlyList<ImageSpamHit> hits, string ruleDescription)
     {
+        // Started first and awaited when the alert is posted, so it runs alongside the timeout and the deletes. Not
+        // started without an AutoMod channel: no alert is posted then, and the search would be wasted requests.
+        var history = _alerts.PostsAlerts
+            ? _alerts.LookupHistory(member, hits)
+            : Task.FromResult(HistorySearch.Unavailable("no AutoMod channel"));
         var timeoutResult = await TryTimeout(member);
-        // Copy the images before deleting, since their links stop working once the message is gone.
-        var (files, copyNote) = await CopyImages(lastAttachments);
-        // The copies hold the image bytes in memory: release them however the rest goes.
+        // Copy the image before deleting, since its link stops working once the message is gone.
+        var (copy, copyNote) = await CopyOneImage(lastAttachments);
+        List<FileAttachment> files = copy is { } copied ? [copied] : [];
+        // The copy holds the image bytes in memory: release it however the rest goes.
         try
         {
             var (deleted, failures) = await DeleteHits(hits);
@@ -97,25 +109,29 @@ public class ImageSpamGuardService
 
             var report = new AuditLogCards.ImageSpamReport(
                 CardUser.From(member),
-                _guardSettings.ImageCount,
+                ruleDescription,
                 _guardSettings.WindowMinutes,
                 hits.Select(h => new AuditLogCards.SpamMessage(h.ChannelId, h.MessageId, h.Text, h.FileNames)).ToList(),
                 deleted,
                 failures,
                 timeoutResult,
                 files.Select(f => $"attachment://{f.FileName}").ToList(),
-                copyNote);
+                copyNote,
+                _alerts.PostsAlerts);
 
+            IUserMessage? reportMessage;
             try
             {
-                await _loggingService.LogComponentsToChannel(AuditLogCards.ImageSpamReportCard(report, DateTimeOffset.UtcNow), files);
+                reportMessage = await _loggingService.LogComponentsToChannel(AuditLogCards.ImageSpamReportCard(report, DateTimeOffset.UtcNow), files, LogTopic.Moderation);
             }
             catch (HttpException e) when (files.Count > 0)
             {
-                // Most likely the upload was too large: send the report without the images.
-                report = report with { CopiedImageUrls = [], CopyNote = $"Couldn't upload the copied images ({e.HttpCode})." };
-                await _loggingService.LogComponentsToChannel(AuditLogCards.ImageSpamReportCard(report, DateTimeOffset.UtcNow));
+                // Most likely the upload was too large: send the report without the image.
+                report = report with { CopiedImageUrls = [], CopyNote = $"Couldn't upload the copied image ({e.HttpCode})." };
+                reportMessage = await _loggingService.LogComponentsToChannel(AuditLogCards.ImageSpamReportCard(report, DateTimeOffset.UtcNow), topic: LogTopic.Moderation);
             }
+
+            await _alerts.PostAlert(member, ruleDescription, hits.Count, _guardSettings.WindowMinutes, timeoutResult, reportMessage, history);
         }
         finally
         {
@@ -144,40 +160,32 @@ public class ImageSpamGuardService
         }
     }
 
-    private async Task<(List<FileAttachment> Files, string? Note)> CopyImages(IReadOnlyCollection<IAttachment> attachments)
+    private async Task<(FileAttachment? File, string? Note)> CopyOneImage(IReadOnlyCollection<IAttachment> attachments)
     {
-        // Choose what fits the upload limit first, so the downloads can run in parallel.
-        var toCopy = new List<IAttachment>();
-        long total = 0;
-        foreach (var attachment in attachments)
+        const string failed = "Couldn't copy an image (too large, unsupported or no longer available).";
+        var list = attachments.ToList();
+        if (ImageSpamThumbnail.PickIndex(list.Select(a => (long)a.Size).ToList(), Random.Shared) is not { } index)
+            return (null, failed);
+
+        byte[]? bytes;
+        using (var http = _httpClientFactory.CreateClient())
         {
-            if (total + attachment.Size > MaxCopyBytes)
-                continue;
-            total += attachment.Size;
-            toCopy.Add(attachment);
+            http.Timeout = TimeSpan.FromSeconds(15);
+            // Attachment.Size is what Discord reported: cap what is actually read too.
+            http.MaxResponseContentBufferSize = ImageSpamThumbnail.MaxSourceBytes;
+            bytes = await TryDownload(http, list[index].Url);
         }
+        if (bytes == null)
+            return (null, failed);
 
-        using var http = _httpClientFactory.CreateClient();
-        http.Timeout = TimeSpan.FromSeconds(15);
-        var downloads = await Task.WhenAll(toCopy.Select(a => TryDownload(http, a.Url)));
+        // Production has half a CPU: keep the decode off the gateway thread.
+        var thumbnail = await Task.Run(() => ImageSpamThumbnail.TryCreate(bytes));
+        if (thumbnail == null)
+            return (null, failed);
 
-        var files = new List<FileAttachment>();
-        foreach (var (attachment, bytes) in toCopy.Zip(downloads))
-        {
-            if (bytes == null)
-                continue;
-            var extension = Path.GetExtension(attachment.Filename);
-            if (extension.Length is 0 or > 6)
-                extension = ".png";
-            // FileAttachment.Dispose disposes the stream; ActOnSpam disposes every file.
-            files.Add(new FileAttachment(new MemoryStream(bytes), $"spam-{files.Count + 1}{extension.ToLowerInvariant()}"));
-        }
-
-        var skipped = attachments.Count - files.Count;
-        var note = skipped == 0 ? null
-            : files.Count == 0 ? "Couldn't copy the images (too large or no longer available)."
-            : $"{skipped} image{(skipped == 1 ? "" : "s")} not copied (too large or no longer available).";
-        return (files, note);
+        var note = list.Count > 1 ? $"Showing 1 of {list.Count} images, picked at random and resized." : null;
+        // FileAttachment.Dispose disposes the stream; ActOnSpam disposes it.
+        return (new FileAttachment(new MemoryStream(thumbnail), "spam.jpg"), note);
     }
 
     private static async Task<byte[]?> TryDownload(HttpClient http, string url)

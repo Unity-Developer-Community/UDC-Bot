@@ -24,6 +24,28 @@ public class BotSettings
     public ApiKeySettings ApiKeys { get; set; } = new();
     public FunCommandSettings FunCommands { get; set; } = new();
     public ImageSpamGuardSettings ImageSpamGuard { get; set; } = new();
+    public MemberLogSettings MemberLog { get; set; } = new();
+    public UnityNewsSettings UnityNews { get; set; } = new();
+    public AuditLogSettings AuditLog { get; set; } = new();
+
+    /// <summary>For the startup report: <c>On: casino, birthdays. Off: recruitment.</c></summary>
+    public string FeatureSummary()
+    {
+        var features = new (string Name, bool On)[]
+        {
+            ("casino", Casino.Enabled),
+            ("birthdays", Birthday.Enabled),
+            ("image spam guard", ImageSpamGuard.Enabled),
+            ("introduction watch", IntroductionWatch.Enabled),
+            ("recruitment", Recruitment.Enabled),
+            ("help-thread babysitter", UnityHelp.BabySitterEnabled),
+            ("username cards", MemberLog.UsernameChanges),
+            ("display-name cards", MemberLog.DisplayNameChanges),
+            ("blog discussion cards", UnityNews.BlogDiscussionCard),
+        };
+        static string List(IEnumerable<string> names) => names.Any() ? string.Join(", ", names) : "none";
+        return $"On: {List(features.Where(f => f.On).Select(f => f.Name))}. Off: {List(features.Where(f => !f.On).Select(f => f.Name))}.";
+    }
 
     public (List<string> Errors, List<string> Warnings) Validate()
     {
@@ -53,6 +75,9 @@ public class BotSettings
         if (Birthday.Enabled)
             ValidateChannel(warnings, Channels.BirthdayAnnouncement, nameof(Channels.BirthdayAnnouncement));
 
+        if (UnityNews.BlogDiscussionCard && (Channels.UnityDiscussion is null || Channels.UnityDiscussion.Id == 0))
+            warnings.Add("UnityDiscussion is not configured; blog discussion cards are skipped");
+
         if (IntroductionWatch.Enabled && IntroductionWatch.DelayMinutes < 1)
             warnings.Add("IntroductionWatch.DelayMinutes is less than 1 — 1 minute will be used");
 
@@ -81,15 +106,27 @@ public class BotSettings
 
         if (ImageSpamGuard.Enabled)
         {
-            if (ImageSpamGuard.ImageCount < 1)
-                warnings.Add("ImageSpamGuard.ImageCount must be at least 1 — the guard will not act until it is fixed");
+            ValidateChannel(warnings, Channels.AutoMod, nameof(Channels.AutoMod));
+            ValidateSpamRule(warnings, ImageSpamGuard.SingleImage, nameof(ImageSpamGuard.SingleImage));
+            ValidateSpamRule(warnings, ImageSpamGuard.FourImages, nameof(ImageSpamGuard.FourImages));
+            ValidateSpamRule(warnings, ImageSpamGuard.OtherCount, nameof(ImageSpamGuard.OtherCount));
+            ValidateSpamRule(warnings, ImageSpamGuard.Mixed, nameof(ImageSpamGuard.Mixed));
             if (ImageSpamGuard.WindowMinutes < 1)
                 warnings.Add("ImageSpamGuard.WindowMinutes must be at least 1");
             if (ImageSpamGuard.TimeoutHours is < 1 or > ImageSpamGuardSettings.MaxTimeoutHours)
                 warnings.Add($"ImageSpamGuard.TimeoutHours must be between 1 and {ImageSpamGuardSettings.MaxTimeoutHours} (Discord's 28-day limit)");
         }
 
+        if (AuditLog.EffectiveCommandCleanupBots.Any(bot => string.IsNullOrWhiteSpace(bot.Prefix) || bot.BotId == 0))
+            warnings.Add("AuditLog.CommandCleanupBots has an entry without a Prefix or BotId; it is ignored");
+
         return (errors, warnings);
+    }
+
+    private static void ValidateSpamRule(List<string> warnings, ImageSpamRuleSettings? rule, string name)
+    {
+        if (rule is { Enabled: true, Channels: < 1 })
+            warnings.Add($"ImageSpamGuard.{name}.Channels must be at least 1 — the rule will not act until it is fixed");
     }
 
     private static void ValidateChannel(List<string> warnings, ChannelInfo? channel, string name)
@@ -112,6 +149,22 @@ public class ChannelSettings
     public ChannelInfo Recruitment { get; set; } = null!;
     public ChannelInfo Meme { get; set; } = null!;
     public ChannelInfo BirthdayAnnouncement { get; set; } = null!;
+    public ChannelInfo AutoMod { get; set; } = null!;
+
+    /// <summary>Optional: join, leave and name-change cards (which name changes: <see cref="MemberLogSettings"/>). Falls back to <see cref="BotAnnouncement"/> when unset.</summary>
+    public ChannelInfo? MemberLog { get; set; }
+
+    /// <summary>Optional: message edit, delete, bulk delete and thread delete cards. Falls back to <see cref="BotAnnouncement"/> when unset.</summary>
+    public ChannelInfo? MessageAudit { get; set; }
+
+    /// <summary>Optional: the startup report card. Falls back to <see cref="BotAnnouncement"/> when unset.</summary>
+    public ChannelInfo? Startup { get; set; }
+
+    /// <summary>Optional: the full image spam report. Falls back to <see cref="BotAnnouncement"/> when unset.</summary>
+    public ChannelInfo? ModerationLog { get; set; }
+
+    /// <summary>Optional: a short card of each blog post, with a link to its forum post. Needs <see cref="UnityNewsSettings.BlogDiscussionCard"/>.</summary>
+    public ChannelInfo? UnityDiscussion { get; set; }
 
     public ulong ComplaintCategoryId { get; set; }
     public string ComplaintPrefix { get; set; } = string.Empty;
@@ -188,12 +241,79 @@ public class ImageSpamGuardSettings
     /// <summary>Discord timeouts can't be longer than 28 days.</summary>
     public const int MaxTimeoutHours = 28 * 24;
 
+    /// <summary>Turns the whole guard on or off. Each rule below can also be turned off on its own.</summary>
     public bool Enabled { get; set; } = false;
-    /// <summary>A message counts when it has exactly this many attachments, all images.</summary>
-    public int ImageCount { get; set; } = 4;
-    /// <summary>A second matching message from the same user within this window triggers the guard.</summary>
+    // A message counts when all its attachments are images (at least one). Each rule counts the distinct channels
+    // of a member's counted messages within the window; several messages in one channel count once.
+    /// <summary>Messages with exactly one image.</summary>
+    public ImageSpamRuleSettings SingleImage { get; set; } = new() { Channels = 4 };
+    /// <summary>Messages with exactly four images, the usual scam shape.</summary>
+    public ImageSpamRuleSettings FourImages { get; set; } = new() { Channels = 2 };
+    /// <summary>Messages with any other exact image count (2, 3, 5, …), each count on its own.</summary>
+    public ImageSpamRuleSettings OtherCount { get; set; } = new() { Channels = 3 };
+    /// <summary>Messages with any image count together.</summary>
+    public ImageSpamRuleSettings Mixed { get; set; } = new() { Channels = 6 };
+    /// <summary>The rules count messages within this window.</summary>
     public int WindowMinutes { get; set; } = 15;
     public int TimeoutHours { get; set; } = 24;
+}
+
+/// <summary>One image spam rule: it triggers once a member's counted messages span <see cref="Channels"/> distinct channels.</summary>
+public class ImageSpamRuleSettings
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>Distinct channels that trigger the rule. Below 1, the rule never acts (with a startup warning).</summary>
+    public int Channels { get; set; }
+}
+
+/// <summary>Which name-change cards the member log posts. Every name change is still written to the log file.</summary>
+public class MemberLogSettings
+{
+    /// <summary>Username changes. Rare, so worth a card.</summary>
+    public bool UsernameChanges { get; set; } = true;
+    /// <summary>Global display name and server nickname changes, which people make often.</summary>
+    public bool DisplayNameChanges { get; set; } = false;
+}
+
+public class AuditLogSettings
+{
+    /// <summary>
+    /// Other bots that delete their own command messages (such as Wick's <c>w!</c>). A deleted message starting with a
+    /// prefix gets no "Message deleted" card when the audit log shows that bot deleted it. Null uses <see cref="DefaultCommandCleanupBots"/>.
+    /// </summary>
+    public List<CommandCleanupBot>? CommandCleanupBots { get; set; }
+
+    public static readonly IReadOnlyList<CommandCleanupBot> DefaultCommandCleanupBots =
+        [new CommandCleanupBot { Prefix = "w!", BotId = 536991182035746816 }];
+
+    public IReadOnlyList<CommandCleanupBot> EffectiveCommandCleanupBots => CommandCleanupBots ?? DefaultCommandCleanupBots;
+}
+
+public class CommandCleanupBot
+{
+    public string Prefix { get; set; } = string.Empty;
+    public ulong BotId { get; set; }
+}
+
+public class UnityNewsSettings
+{
+    /// <summary>After each blog forum post, a short card in <see cref="ChannelSettings.UnityDiscussion"/>.</summary>
+    public bool BlogDiscussionCard { get; set; } = true;
+
+    /// <summary>Which blog posts get a discussion card; every post still goes to the news channel.</summary>
+    public BlogDiscussionFilterSettings DiscussionFilter { get; set; } = new();
+}
+
+public class BlogDiscussionFilterSettings
+{
+    /// <summary>Article topics or tags that keep a post out. Null uses <see cref="Domain.UnityNews.BlogDiscussionFilter.DefaultBlockedTopics"/>.</summary>
+    public List<string>? BlockedTopics { get; set; }
+
+    /// <summary>Whole words or phrases in the title that keep a post out. Null uses <see cref="Domain.UnityNews.BlogDiscussionFilter.DefaultBlockedTitleWords"/>.</summary>
+    public List<string>? BlockedTitleWords { get; set; }
+
+    public IReadOnlyList<string> EffectiveBlockedTopics => BlockedTopics ?? Domain.UnityNews.BlogDiscussionFilter.DefaultBlockedTopics;
+    public IReadOnlyList<string> EffectiveBlockedTitleWords => BlockedTitleWords ?? Domain.UnityNews.BlogDiscussionFilter.DefaultBlockedTitleWords;
 }
 
 public class ChannelInfo

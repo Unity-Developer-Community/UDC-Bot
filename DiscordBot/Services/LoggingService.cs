@@ -67,7 +67,8 @@ public class LoggingService : ILoggingService
 {
     private const string ServiceName = "LoggingService";
 
-    private readonly ISocketMessageChannel? _logChannel;
+    private readonly LogChannels _logChannels;
+    private readonly StartupReport _startupReport;
 
     // Configuration
     private const long MaxLogSize = 1024 * 1024 * 2; // 2MB
@@ -82,8 +83,10 @@ public class LoggingService : ILoggingService
 
     private DateTime _lastFileCheck;
 
-    public LoggingService(DiscordSocketClient client, BotSettings settings)
+    public LoggingService(BotSettings settings, StartupReport startupReport, LogChannels logChannels)
     {
+        _logChannels = logChannels;
+        _startupReport = startupReport;
         _logCommandExecutions = settings.LogCommandExecutions;
 
         // Paths
@@ -97,17 +100,8 @@ public class LoggingService : ILoggingService
             LogToConsole($"[{ServiceName}] Created backup log directory", ExtendedLogSeverity.Info);
         }
 
-        // INIT
         if (settings.Channels.BotAnnouncement == null)
-        {
             LogToConsole($"[{ServiceName}] Error: Logging Channel not set in settings.json", LogSeverity.Error);
-            return;
-        }
-        _logChannel = client.GetChannel(settings.Channels.BotAnnouncement.Id) as ISocketMessageChannel;
-        if (_logChannel == null)
-        {
-            LogToConsole($"[{ServiceName}] Error: Logging Channel {settings.Channels.BotAnnouncement.Id} not found", LogSeverity.Error);
-        }
     }
 
     public async Task Log(LogBehaviour behaviour, string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
@@ -124,19 +118,21 @@ public class LoggingService : ILoggingService
 
     public async Task LogToChannel(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
     {
-        if (_logChannel == null)
+        if (_logChannels.Resolve(LogTopic.General) is not { } logChannel)
             return;
-        await _logChannel.SendMessageAsync(message, false, embed);
+        // While starting, plain lines go into the startup report instead.
+        if (embed == null && _startupReport.TryCapture(message, severity))
+            return;
+        await logChannel.SendMessageAsync(message, false, embed);
     }
 
-    public async Task LogComponentsToChannel(MessageComponent components, IReadOnlyCollection<FileAttachment>? files = null)
+    public async Task<IUserMessage?> LogComponentsToChannel(MessageComponent components, IReadOnlyCollection<FileAttachment>? files = null, LogTopic topic = LogTopic.General)
     {
-        if (_logChannel == null)
-            return;
+        if (_logChannels.Resolve(topic) is not { } logChannel)
+            return null;
         if (files is { Count: > 0 })
-            await _logChannel.SendFilesAsync(files, components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
-        else
-            await _logChannel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
+            return await logChannel.SendFilesAsync(files, components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
+        return await logChannel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
     }
 
     public async Task LogToFile(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info)
@@ -162,7 +158,8 @@ public class LoggingService : ILoggingService
     // Logs DiscordNet specific messages, this shouldn't be used for normal logging
     public static Task DiscordNetLogger(LogMessage message)
     {
-        LogToConsole($"{message.Source} | {message.Message}", message.Severity.ToExtended());
+        var text = message.Exception is null ? message.Message : $"{message.Message} {message.Exception}".TrimStart();
+        LogToConsole($"{message.Source} | {text}", message.Severity.ToExtended());
         return Task.CompletedTask;
     }
 
@@ -282,8 +279,10 @@ public interface ILoggingService
     /// <summary>
     /// Sends a Components V2 message to the log channel. Mentions never ping.
     /// Files are uploaded with the message so components can show them via <c>attachment://name</c>.
+    /// Returns the sent message, or <c>null</c> when there is no log channel.
     /// </summary>
-    Task LogComponentsToChannel(MessageComponent components, IReadOnlyCollection<FileAttachment>? files = null);
+    /// <param name="topic">Picks the channel: the topic's own channel when configured, else the bot-announcement channel.</param>
+    Task<IUserMessage?> LogComponentsToChannel(MessageComponent components, IReadOnlyCollection<FileAttachment>? files = null, LogTopic topic = LogTopic.General);
 
     /// <summary>
     /// 'Short hand' for logging to all CURRENT supported behaviours, console, channel and file.

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using Discord.Net;
 using Discord.Rest;
 using Discord.WebSocket;
@@ -19,10 +18,16 @@ public class AuditLogService
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _uncachedEditsLogged = new();
     private int _auditLogWarned;
 
-    private readonly IMessageChannel? _botAnnouncementChannel = null!;
+    // Another bot's audit-log entry can show up a moment after the delete event.
+    private static readonly TimeSpan CleanupAuditDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan CleanupAuditRetryDelay = TimeSpan.FromSeconds(3);
+    private readonly BotCleanupDetector _cleanupDetector = new();
 
-    public AuditLogService(DiscordSocketClient client, BotSettings settings, ILoggingService loggingService, BotDeletionRegistry botDeletions)
+    private readonly LogChannels _logChannels;
+
+    public AuditLogService(DiscordSocketClient client, BotSettings settings, ILoggingService loggingService, BotDeletionRegistry botDeletions, LogChannels logChannels)
     {
+        _logChannels = logChannels;
         _botDeletions = botDeletions;
         _loggingService = loggingService;
         _client = client;
@@ -32,17 +37,15 @@ public class AuditLogService
         client.MessagesBulkDeleted += EventGuard.Guarded<IReadOnlyCollection<Cacheable<IMessage, ulong>>, Cacheable<IMessageChannel, ulong>>(MessagesBulkDeleted, nameof(MessagesBulkDeleted));
         client.MessageUpdated += EventGuard.Guarded<Cacheable<IMessage, ulong>, SocketMessage, ISocketMessageChannel>(MessageUpdated, nameof(MessageUpdated));
         client.ThreadDeleted += EventGuard.Guarded<Cacheable<SocketThreadChannel, ulong>>(ThreadDeleted, nameof(ThreadDeleted));
-        client.UserLeft += EventGuard.Guarded<SocketGuild, SocketUser>(UserLeft, nameof(UserLeft));
-        client.GuildMemberUpdated += EventGuard.Guarded<Cacheable<SocketGuildUser, ulong>, SocketGuildUser>(GuildMemberUpdated, nameof(GuildMemberUpdated));
-
-        if (settings.Channels.BotAnnouncement != null)
-            _botAnnouncementChannel = client.GetChannel(settings.Channels.BotAnnouncement.Id) as IMessageChannel;
     }
+
+    /// <summary>The bot's own log channels, whose messages are never logged.</summary>
+    private bool IsLogChannel(ulong channelId) => _logChannels.IsLogChannel(channelId);
 
     private async Task MessageDeleted(Cacheable<IMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel)
     {
         // Messages removed by the spam guard are already in its report.
-        if (channel.Id == _botAnnouncementChannel?.Id || _botDeletions.Contains(message.Id, DateTimeOffset.UtcNow))
+        if (IsLogChannel(channel.Id) || _botDeletions.Contains(message.Id, DateTimeOffset.UtcNow))
             return;
 
         if (message.HasValue == false)
@@ -53,7 +56,7 @@ public class AuditLogService
                 return;
             var cardChannel = cachedChannel != null ? CardChannel.From(cachedChannel) : new CardChannel(channel.Id, null);
             await _loggingService.LogComponentsToChannel(
-                AuditLogCards.UncachedDeletedMessageCard(message.Id, cardChannel, DateTimeOffset.UtcNow));
+                AuditLogCards.UncachedDeletedMessageCard(message.Id, cardChannel, DateTimeOffset.UtcNow), topic: LogTopic.MessageAudit);
             return;
         }
 
@@ -61,13 +64,70 @@ public class AuditLogService
         if (deleted.Author.IsBot || deleted.Channel is not IGuildChannel guildChannel)
             return;
 
-        var card = AuditLogCards.DeletedMessageCard(ToDeletedMessage(deleted, guildChannel.Guild), DateTimeOffset.UtcNow);
-        await _loggingService.LogComponentsToChannel(card);
+        var deletedAt = DateTimeOffset.UtcNow;
+        var cleanupBot = _settings.AuditLog.EffectiveCommandCleanupBots.FirstOrDefault(b =>
+            b.BotId != 0 && !string.IsNullOrWhiteSpace(b.Prefix) && deleted.Content.StartsWith(b.Prefix, StringComparison.OrdinalIgnoreCase));
+        if (cleanupBot != null && guildChannel.Guild is SocketGuild guild)
+        {
+            // The audit-log check waits a few seconds, so don't hold up the gateway.
+            LogUnlessBotCleanup(deleted, guildChannel, guild, cleanupBot.BotId, deletedAt).SafeFireAndForget(nameof(MessageDeleted));
+            return;
+        }
+
+        await LogDeletedMessage(deleted, guildChannel, deletedAt);
+    }
+
+    private async Task LogDeletedMessage(IMessage deleted, IGuildChannel guildChannel, DateTimeOffset deletedAt)
+    {
+        var card = AuditLogCards.DeletedMessageCard(ToDeletedMessage(deleted, guildChannel.Guild), deletedAt);
+        await _loggingService.LogComponentsToChannel(card, topic: LogTopic.MessageAudit);
+    }
+
+    /// <summary>Posts the deleted-message card unless the audit log shows <paramref name="botId"/> deleted it (its own command clean-up).</summary>
+    private async Task LogUnlessBotCleanup(IMessage deleted, IGuildChannel guildChannel, SocketGuild guild, ulong botId, DateTimeOffset deletedAt)
+    {
+        if (await DeletedByBot(guild, botId, deleted.Author.Id, guildChannel.Id))
+            return;
+        await LogDeletedMessage(deleted, guildChannel, deletedAt);
+    }
+
+    private async Task<bool> DeletedByBot(SocketGuild guild, ulong botId, ulong authorId, ulong channelId)
+    {
+        // Without View Audit Log the card is posted as before (the thread-delete check warns about the permission).
+        if (!guild.CurrentUser.GuildPermissions.ViewAuditLog)
+            return false;
+
+        try
+        {
+            await Task.Delay(CleanupAuditDelay);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (attempt > 0)
+                    await Task.Delay(CleanupAuditRetryDelay);
+                var entries = (await guild.GetAuditLogsAsync(10, userId: botId, actionType: ActionType.MessageDeleted).FlattenAsync())
+                    .Where(e => e.Data is MessageDeleteAuditLogData && e.User != null)
+                    .Select(e =>
+                    {
+                        var data = (MessageDeleteAuditLogData)e.Data;
+                        return new BotCleanupDetector.Entry(e.Id, e.User.Id, data.Target?.Id ?? 0, data.ChannelId, data.MessageCount, e.CreatedAt);
+                    })
+                    .ToList();
+                if (_cleanupDetector.TryMatch(botId, authorId, channelId, entries, DateTimeOffset.UtcNow))
+                    return true;
+            }
+            return false;
+        }
+        catch (Exception e)
+        {
+            // Never lose a card over the audit log: post it as if no bot had deleted the message.
+            LoggingService.LogToConsole($"[{nameof(AuditLogService)}] Couldn't check the audit log for a bot clean-up: {e.Message}", LogSeverity.Warning);
+            return false;
+        }
     }
 
     private async Task MessagesBulkDeleted(IReadOnlyCollection<Cacheable<IMessage, ulong>> messages, Cacheable<IMessageChannel, ulong> channel)
     {
-        if (channel.Id == _botAnnouncementChannel?.Id)
+        if (IsLogChannel(channel.Id))
             return;
 
         IChannel? cachedChannel = channel.HasValue ? channel.Value : _client.GetChannel(channel.Id);
@@ -90,7 +150,7 @@ public class AuditLogService
 
         var cardChannel = cachedChannel != null ? CardChannel.From(cachedChannel) : new CardChannel(channel.Id, null);
         await _loggingService.LogComponentsToChannel(
-            AuditLogCards.BulkDeletedCard(cardChannel, listed, uncachedCount, DateTimeOffset.UtcNow));
+            AuditLogCards.BulkDeletedCard(cardChannel, listed, uncachedCount, DateTimeOffset.UtcNow), topic: LogTopic.MessageAudit);
     }
 
     private static CardUser AuthorCard(IUser author, IGuild? guild)
@@ -123,7 +183,7 @@ public class AuditLogService
 
     private async Task MessageUpdated(Cacheable<IMessage, ulong> before, SocketMessage after, ISocketMessageChannel channel)
     {
-        if (after.Author.IsBot || channel.Id == _botAnnouncementChannel?.Id || channel is not SocketGuildChannel guildChannel)
+        if (after.Author.IsBot || IsLogChannel(channel.Id) || channel is not SocketGuildChannel guildChannel)
             return;
 
         // Never download "before": that returns the edited message and made unfurls look like edits.
@@ -149,7 +209,7 @@ public class AuditLogService
             after.Content,
             decision.Removed,
             decision.Added));
-        await _loggingService.LogComponentsToChannel(card);
+        await _loggingService.LogComponentsToChannel(card, topic: LogTopic.MessageAudit);
     }
 
     private void RememberUncachedEdit(ulong messageId, DateTimeOffset editedAt, DateTimeOffset now)
@@ -211,7 +271,7 @@ public class AuditLogService
             deletedBy != null ? CardUser.From(deletedBy) : null,
             thread != null);
 
-        await _loggingService.LogComponentsToChannel(AuditLogCards.DeletedThreadCard(info, deletedAt));
+        await _loggingService.LogComponentsToChannel(AuditLogCards.DeletedThreadCard(info, deletedAt), topic: LogTopic.MessageAudit);
     }
 
     private async Task<(IUser? DeletedBy, ThreadDeleteAuditLogData? Data)> FindThreadDeleteAudit(SocketGuild guild, ulong threadId)
@@ -243,36 +303,5 @@ public class AuditLogService
     {
         if (Interlocked.Exchange(ref _auditLogWarned, 1) == 0)
             LoggingService.LogToConsole($"[{nameof(AuditLogService)}] Can't show who deleted threads: {reason}", LogSeverity.Warning);
-    }
-
-    private async Task UserLeft(SocketGuild guild, SocketUser user)
-    {
-        if (user.IsBot) return;
-
-        var guildUser = guild.GetUser(user.Id);
-        if (guildUser?.JoinedAt != null)
-        {
-            var joinDate = guildUser.JoinedAt.Value.Date;
-            var timeStayed = DateTime.Now - joinDate;
-            await _loggingService.LogChannelAndFile(
-                $"User Left - After {(timeStayed.Days > 1 ? Math.Floor((double)timeStayed.Days) + " days" : " ")}" +
-                $" {Math.Floor((double)timeStayed.Hours).ToString(CultureInfo.InvariantCulture)} hours {user.Mention} - `{guildUser.GetPreferredAndUsername()}` - ID : `{user.Id}`");
-        }
-        else
-        {
-            await _loggingService.LogChannelAndFile(
-                $"User Left - `{user.GetPreferredAndUsername()}` - ID : `{user.Id}` - Left at {DateTime.Now}");
-        }
-    }
-
-    private async Task GuildMemberUpdated(Cacheable<SocketGuildUser, ulong> oldUserCached, SocketGuildUser user)
-    {
-        var oldUser = await oldUserCached.GetOrDownloadAsync();
-        if (oldUser.Nickname != user.Nickname)
-        {
-            await _loggingService.LogChannelAndFile(
-                $"User {oldUser.GetUserPreferredName()} changed his " +
-                $"username to {user.GetUserPreferredName()}");
-        }
     }
 }
