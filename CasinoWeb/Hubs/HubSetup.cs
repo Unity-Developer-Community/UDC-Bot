@@ -69,6 +69,7 @@ public static class HubSetup
         services.AddSingleton<Func<TableGameKind, TableStakes, ITableGame>>(_ => (kind, stakes) => kind switch
         {
             TableGameKind.Poker => new PokerTableGame(stakes),
+            TableGameKind.Blackjack => new BlackjackTableGame(stakes),
             _ => throw new NotSupportedException($"There is no table game for {kind}"),
         });
         services.AddSingleton<TableService>();

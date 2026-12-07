@@ -191,6 +191,11 @@ public sealed class CasinoHub(
     [GameAction]
     public async Task<TableCallDto> PokerAct(string action, long amount) => TableCallDto.From(await tables.ActAsync(UserId, action, amount));
 
+    /// <param name="action"><c>hit</c>, <c>stand</c> or <c>doubleDown</c>; a double down takes a second bet first and is refused when the balance cannot cover it.</param>
+    [GameAction]
+    public async Task<TableCallDto> BlackjackTableAct(string action) =>
+        TableCallDto.From(await tables.ActAsync(UserId, action, game: TableGameKind.Blackjack));
+
     private string DisplayName
     {
         get

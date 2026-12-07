@@ -16,6 +16,9 @@ public interface ITableGame
     /// <summary>How many players a hand needs; the table deals no hand with fewer seats in.</summary>
     int MinPlayers { get; }
 
+    /// <summary>True when a hand needs a player who is back: seats of the AI alone deal nothing (a game that needs one player would play on with no one).</summary>
+    bool NeedsHuman => false;
+
     /// <summary>The balance a player needs to sit and to be dealt into a hand.</summary>
     long MinBalance { get; }
 

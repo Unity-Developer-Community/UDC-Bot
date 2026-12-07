@@ -274,7 +274,7 @@ public sealed class Table(
         }
 
         game.LimitStake(seat.Number, balance);
-        await logging.LogChannelAndFile($"{Log}: user {userId} cannot cover the action, {Where(_hand!.Number)}: stake lowered to {balance} more tokens");
+        await logging.LogChannelAndFile($"{Log}: user {userId} cannot cover the action, {Where(_hand!.Number)}: balance {balance}");
         await AfterChangeAsync(resetClock: false);
         await SaveAndPushAsync();
         return new TableResult(TableStatus.Refused, BuildView(userId), TableRefusal.InsufficientBalance);
@@ -402,7 +402,7 @@ public sealed class Table(
         }
 
         var number = _handNumber + 1;
-        while (candidates.Count >= game.MinPlayers)
+        while (candidates.Count >= game.MinPlayers && (!game.NeedsHuman || candidates.Any(c => !c.Seat.IsAi)))
         {
             var debits = game.Deal([.. candidates.Select(c => new DealtSeat(c.Seat.Number, c.Stake))]);
             var taken = new List<(ulong UserId, int Seat, long Amount)>();

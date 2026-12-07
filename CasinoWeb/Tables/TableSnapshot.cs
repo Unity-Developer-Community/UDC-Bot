@@ -37,6 +37,7 @@ public sealed record ParticipantSnapshot(int Seat, ulong? UserId, long Reserved)
 /// <summary>What the game of a table adds to its snapshot; the shape depends on the game.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Type")]
 [JsonDerivedType(typeof(PokerGameSnapshot), "poker")]
+[JsonDerivedType(typeof(BlackjackGameSnapshot), "blackjack")]
 public abstract record GameSnapshot;
 
 /// <param name="Button">The seat that had the button in the last deal; -1 before the first.</param>
@@ -101,3 +102,24 @@ public sealed record PokerHandRecord(
         return true;
     }
 }
+
+/// <param name="Hand">The setup and journal of the hand the table holds; <c>null</c> before the first deal.</param>
+public sealed record BlackjackGameSnapshot(BlackjackHandRecord? Hand) : GameSnapshot;
+
+public enum BlackjackMoveKind
+{
+    Act,
+    Forfeit,
+}
+
+/// <summary>One call the rules accepted: an action of the seat, or the seat leaving (it stands from then on).</summary>
+public sealed record BlackjackMove(BlackjackMoveKind Kind, int Seat, BlackjackPlayerAction Action = BlackjackPlayerAction.Stand);
+
+/// <summary>
+/// How a blackjack hand was dealt and every accepted call since. The bot's <see cref="Blackjack"/> deals from a given deck order
+/// and the dealer's play follows from the cards, so the same deck and the same calls in the same order give back the same hand.
+/// </summary>
+/// <param name="Seats">The seats dealt in, in seat order.</param>
+/// <param name="Bet">What each seat bet at the deal; a double down in <paramref name="Moves"/> doubles it again on replay.</param>
+/// <param name="Deck">The whole deck in the order it was dealt from, the cards already dealt included.</param>
+public sealed record BlackjackHandRecord(IReadOnlyList<int> Seats, long Bet, IReadOnlyList<Card> Deck, IReadOnlyList<BlackjackMove> Moves);

@@ -145,7 +145,8 @@ public sealed class TableService(
         return result;
     }
 
-    public async Task<TableResult> ActAsync(ulong userId, string kind, long amount = 0)
+    /// <param name="game">The game the action belongs to: the same words mean other things at another game, so an action aimed at the wrong game's table is refused.</param>
+    public async Task<TableResult> ActAsync(ulong userId, string kind, long amount = 0, TableGameKind game = TableGameKind.Poker)
     {
         if (_stopped)
         {
@@ -155,6 +156,11 @@ public sealed class TableService(
         if (SeatedTable(userId) is not { } table)
         {
             return new TableResult(TableStatus.NotSeated);
+        }
+
+        if (table.Kind != game)
+        {
+            return new TableResult(TableStatus.Refused, await table.ViewAsync(userId), TableRefusal.NotAllowed);
         }
 
         var result = await table.ActAsync(userId, new TableAction(kind, amount));

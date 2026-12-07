@@ -41,6 +41,9 @@ internal sealed class SharedStorage
     /// <summary>The cards of the next hands (see <see cref="Poker.HoldemTestKit.Deck"/>); a shuffled deck when empty.</summary>
     public Queue<List<Card>> Decks { get; } = new();
 
+    /// <summary>The decks of the next blackjack table hands, top card first; a shuffled deck when empty.</summary>
+    public Queue<Card[]> BlackjackTableDecks { get; } = new();
+
     /// <summary>The cards of the next blackjack hands, one array per hand (see <see cref="RiggedBlackjack"/>); a shuffled deck when empty.</summary>
     public Queue<Card[]> BlackjackDecks { get; } = new();
 
@@ -70,7 +73,11 @@ internal sealed class Casino
         var ledger = new TableLedger(casinoService, storage.Store, storage.Logging);
         Tables = new TableService(
             ledger, Saves, storage.Settings, Options.Create(storage.Host), storage.Clock, storage.Logging, new PresenceTracker(), Notifier,
-            (_, stakes) => new PokerTableGame(stakes, () => storage.Decks.Count > 0 ? storage.Decks.Dequeue() : HoldemDeck.Shuffled()));
+            (kind, stakes) => kind switch
+            {
+                TableGameKind.Blackjack => new BlackjackTableGame(stakes, players => storage.BlackjackTableDecks.TryDequeue(out var cards) ? cards : BlackjackTableGame.ShuffledDeck(players)),
+                _ => new PokerTableGame(stakes, () => storage.Decks.Count > 0 ? storage.Decks.Dequeue() : HoldemDeck.Shuffled()),
+            });
         Blackjack = new WebBlackjackService(
             casinoService, storage.Store, Saves, storage.Settings, storage.Logging, storage.Clock,
             () => storage.BlackjackDecks.TryDequeue(out var cards) ? new RiggedBlackjack(cards) : new Blackjack());

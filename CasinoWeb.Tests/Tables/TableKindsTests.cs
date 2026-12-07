@@ -36,14 +36,26 @@ public sealed class TableKindsTests
     }
 
     [Fact]
-    public void Only_poker_offers_stakes_until_the_other_games_have_a_table_game()
+    public void Poker_and_blackjack_offer_stakes_until_rock_paper_scissors_has_a_table_game()
     {
         Assert.Equal([new TableStakes(1, 2), new TableStakes(5, 10), new TableStakes(25, 50)], TableKinds.Presets(TableGameKind.Poker));
-        Assert.Empty(TableKinds.Presets(TableGameKind.Blackjack));
+        Assert.Equal([new TableStakes(0, 10), new TableStakes(0, 50), new TableStakes(0, 250)], TableKinds.Presets(TableGameKind.Blackjack));
         Assert.Empty(TableKinds.Presets(TableGameKind.RockPaperScissors));
         Assert.Equal(new TableStakes(5, 10), TableKinds.FindStakes(TableGameKind.Poker, 10));
         Assert.Null(TableKinds.FindStakes(TableGameKind.Poker, 7));
-        Assert.Null(TableKinds.FindStakes(TableGameKind.Blackjack, 10));
+        Assert.Equal(new TableStakes(0, 50), TableKinds.FindStakes(TableGameKind.Blackjack, 50));
+        Assert.Null(TableKinds.FindStakes(TableGameKind.Blackjack, 2));
+        Assert.Null(TableKinds.FindStakes(TableGameKind.RockPaperScissors, 10));
+    }
+
+    [Fact]
+    public void Blackjack_asks_one_bet_to_sit_commits_two_at_most_and_seats_six()
+    {
+        var stakes = new TableStakes(0, 50);
+
+        Assert.Equal((50, 100), (TableKinds.MinBalance(TableGameKind.Blackjack, stakes), TableKinds.MaxStake(TableGameKind.Blackjack, stakes)));
+        var game = new BlackjackTableGame(stakes);
+        Assert.Equal((6, 1, TableGameKind.Blackjack, "Blackjack"), (BlackjackTableGame.Seats, game.MinPlayers, game.Kind, game.Name));
     }
 
     [Fact]

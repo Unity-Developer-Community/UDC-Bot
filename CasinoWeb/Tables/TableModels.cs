@@ -19,7 +19,7 @@ public static class TableRules
     public static readonly TimeSpan BetweenHands = TimeSpan.FromSeconds(5);
 }
 
-/// <summary>The stakes of a table: the blinds of a poker table.</summary>
+/// <summary>The stakes of a table: the blinds of a poker table; the bet of a blackjack table is its <see cref="BigBlind"/>, with no small blind.</summary>
 public sealed record TableStakes(long SmallBlind, long BigBlind);
 
 public enum TableStatus
@@ -62,7 +62,7 @@ public enum TableRefusal
     InsufficientBalance,
 }
 
-/// <param name="Kind"><c>fold</c>, <c>check</c>, <c>call</c>, <c>bet</c>, <c>raise</c> or <c>allIn</c>.</param>
+/// <param name="Kind">At poker <c>fold</c>, <c>check</c>, <c>call</c>, <c>bet</c>, <c>raise</c> or <c>allIn</c>; at blackjack <c>hit</c>, <c>stand</c> or <c>doubleDown</c>.</param>
 /// <param name="Amount">For a bet or raise, the total of the player's bet in the street.</param>
 public sealed record TableAction(string Kind, long Amount = 0);
 
@@ -100,6 +100,21 @@ public sealed record PokerHandView(
     IReadOnlyList<PokerSeatView> Seats,
     HoldemOptions? Options,
     HoldemResult? Result) : HandView;
+
+/// <param name="Cards">Everyone's cards are face up at a blackjack table.</param>
+/// <param name="Stood">The seat has nothing more to do: it stood, doubled down or left.</param>
+/// <param name="Result">Set once the hand is over.</param>
+/// <param name="Credited">Once the hand is over, the tokens credited back: twice the bet for a win, the bet for a tie, 0 for a loss.</param>
+public sealed record BlackjackSeatView(int Seat, long Bet, IReadOnlyList<Card> Cards, int Value, bool Busted, bool Blackjack, bool Stood, GamePlayerResult Result, long Credited);
+
+/// <param name="Dealer">The dealer's cards: only the first while the hand runs, since the second stays face down until the dealer plays.</param>
+/// <param name="Options">What the viewer may do; <c>null</c> unless it is their turn.</param>
+public sealed record BlackjackTableHandView(
+    IReadOnlyList<BlackjackSeatView> Seats,
+    IReadOnlyList<Card> Dealer,
+    int DealerValue,
+    bool Finished,
+    IReadOnlyList<BlackjackPlayerAction>? Options) : HandView;
 
 /// <summary>A table as one viewer sees it.</summary>
 /// <param name="TurnSeat">The seat that must act, with <paramref name="TurnSecondsLeft"/> seconds to do it; <c>null</c> between hands.</param>

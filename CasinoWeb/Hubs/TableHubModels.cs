@@ -1,5 +1,6 @@
 using CasinoWeb.Games.Poker;
 using CasinoWeb.Tables;
+using DiscordBot.Domain;
 
 namespace CasinoWeb.Hubs;
 
@@ -42,6 +43,8 @@ public sealed record TableSeatDto(int Seat, string Name, bool IsAi, bool Away)
 /// <param name="TurnSeat">The seat that must act, with <paramref name="TurnSecondsLeft"/> seconds to do it; <c>null</c> between hands.</param>
 /// <param name="NextHandSecondsLeft">Between hands, the seconds until the next deal; <c>null</c> when it waits for players.</param>
 /// <param name="MySeat">The viewer's seat; <c>null</c> for a watcher.</param>
+/// <param name="Hand">The hand of a poker table; <c>null</c> at the other games or before the first deal.</param>
+/// <param name="BlackjackHand">The hand of a blackjack table; <c>null</c> at the other games or before the first deal.</param>
 public sealed record TableViewDto(
     int Id,
     string Kind,
@@ -53,7 +56,8 @@ public sealed record TableViewDto(
     int? TurnSeat,
     int? TurnSecondsLeft,
     int? NextHandSecondsLeft,
-    int? MySeat)
+    int? MySeat,
+    BlackjackTableHandDto? BlackjackHand = null)
 {
     public static TableViewDto From(TableView view) => new(
         view.Id,
@@ -66,7 +70,45 @@ public sealed record TableViewDto(
         view.TurnSeat,
         view.TurnSecondsLeft,
         view.NextHandSecondsLeft,
-        view.MySeat);
+        view.MySeat,
+        view.Hand is BlackjackTableHandView blackjack ? BlackjackTableHandDto.From(blackjack) : null);
+}
+
+/// <param name="Dealer">The dealer's cards: only the first while the hand runs, the second is face down until the dealer plays.</param>
+/// <param name="DealerValue">The value of <paramref name="Dealer"/>.</param>
+/// <param name="Finished">The dealer has played and the hands are paid.</param>
+/// <param name="Options">What the viewer may do: <c>hit</c>, <c>stand</c>, <c>doubleDown</c>; <c>null</c> unless it is their turn.</param>
+public sealed record BlackjackTableHandDto(
+    IReadOnlyList<BlackjackSeatDto> Seats,
+    IReadOnlyList<CardDto> Dealer,
+    int DealerValue,
+    bool Finished,
+    IReadOnlyList<string>? Options)
+{
+    public static BlackjackTableHandDto From(BlackjackTableHandView hand) => new(
+        [.. hand.Seats.Select(BlackjackSeatDto.From)],
+        [.. hand.Dealer.Select(CardDto.From)],
+        hand.DealerValue,
+        hand.Finished,
+        hand.Options?.Select(BlackjackWire.Action).ToArray());
+}
+
+/// <param name="Bet">What the seat has at stake, doubled by a double down.</param>
+/// <param name="Stood">The seat has nothing more to do: it stood, doubled down or left.</param>
+/// <param name="Result"><c>win</c>, <c>tie</c> or <c>loss</c> once the hand is over, otherwise <c>null</c>.</param>
+/// <param name="Credited">Once the hand is over, the tokens credited back: twice the bet for a win, the bet for a tie, 0 for a loss.</param>
+public sealed record BlackjackSeatDto(int Seat, long Bet, IReadOnlyList<CardDto> Cards, int Value, bool Busted, bool Blackjack, bool Stood, string? Result, long Credited)
+{
+    public static BlackjackSeatDto From(BlackjackSeatView seat) => new(
+        seat.Seat,
+        seat.Bet,
+        [.. seat.Cards.Select(CardDto.From)],
+        seat.Value,
+        seat.Busted,
+        seat.Blackjack,
+        seat.Stood,
+        seat.Result == GamePlayerResult.NoResult ? null : BlackjackWire.Result(seat.Result),
+        seat.Credited);
 }
 
 /// <param name="Street"><c>preflop</c>, <c>flop</c>, <c>turn</c>, <c>river</c> or <c>showdown</c> (the hand is over).</param>

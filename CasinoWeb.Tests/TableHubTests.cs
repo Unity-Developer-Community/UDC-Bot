@@ -51,6 +51,8 @@ public sealed class TableHubTests : IAsyncDisposable
 
         public Task<TableCallDto> Act(string action, long amount = 0) => Call(nameof(CasinoHub.PokerAct), action, amount);
 
+        public Task<TableCallDto> BlackjackAct(string action) => Call(nameof(CasinoHub.BlackjackTableAct), action);
+
         public Task<HubState> State() => InvokeAsync<HubState>(nameof(CasinoHub.GetState));
     }
 
@@ -173,9 +175,9 @@ public sealed class TableHubTests : IAsyncDisposable
     {
         var ann = await ConnectAsync(Ann);
         var before = (await ann.State()).Tables;
-        var poker = Assert.Single(before.Kinds);
-        Assert.Equal("poker", poker.Kind);
-        Assert.Equal([new StakesDto(1, 2, 20, 200), new StakesDto(5, 10, 100, 1000), new StakesDto(25, 50, 500, 5000)], poker.Stakes);
+        Assert.Equal(["poker", "blackjack"], before.Kinds.Select(k => k.Kind));
+        Assert.Equal([new StakesDto(1, 2, 20, 200), new StakesDto(5, 10, 100, 1000), new StakesDto(25, 50, 500, 5000)], before.Kinds[0].Stakes);
+        Assert.Equal([new StakesDto(0, 10, 10, 20), new StakesDto(0, 50, 50, 100), new StakesDto(0, 250, 250, 500)], before.Kinds[1].Stakes);
         Assert.False(before.AllowAiSeats);
         Assert.Null(before.Table);
 
@@ -195,7 +197,7 @@ public sealed class TableHubTests : IAsyncDisposable
 
         Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", 7L)).Status);
         // A game that is not offered (no presets), a game that does not exist, a number in place of a name, a list and padded names.
-        foreach (var kind in new[] { "blackjack", "rockPaperScissors", "roulette", "1", "poker,blackjack", " poker", "poker ", "" })
+        foreach (var kind in new[] { "rockPaperScissors", "roulette", "1", "poker,blackjack", " poker", "poker ", "" })
         {
             Pace();
             Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), kind, BigBlind)).Status);
@@ -463,6 +465,82 @@ public sealed class TableHubTests : IAsyncDisposable
         Assert.Contains(HubErrors.SlowDown, await RefusalAsync(() => ann.Act("check")));
         await ann.Connection.InvokeAsync(nameof(CasinoHub.TableUnwatch));
         Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableLeave))).Status);
+    }
+
+    #endregion
+
+    #region Blackjack tables
+
+    /// <summary>Ann (seat 0) and Bob (seat 1) at a blackjack table of 10, Cid watching.</summary>
+    private async Task<(Player Ann, Player Bob, Player Cid)> StartBlackjackHandAsync(string draws = "Kd")
+    {
+        // Dealt a card to Ann, Bob and the dealer, twice: Ann has 16, Bob 16 and the dealer 17 with the seven face down.
+        _factory.BlackjackTableDecks.Enqueue([.. HoldemTestKit.Cards("Ts 9s Th 6d 7d 7c " + draws)]);
+        var ann = await ConnectAsync(Ann);
+        var bob = await ConnectAsync(Bob);
+        var cid = await ConnectAsync(Cid);
+        Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableCreate), "blackjack", BigBlind)).Status);
+        Assert.Equal("ok", (await cid.Call(nameof(CasinoHub.TableWatch), 1)).Status);
+        Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableSit), 1, (int?)null)).Status);
+        await TickAsync();
+        await UpdateWhereAsync(ann, view => view.HandRunning);
+        return (ann, bob, cid);
+    }
+
+    [Fact]
+    public async Task A_blackjack_table_opens_deals_and_never_sends_the_dealers_face_down_card()
+    {
+        var (ann, bob, cid) = await StartBlackjackHandAsync();
+        var holeCard = new CardDto("7", "clubs");
+
+        var annView = (await UpdateWhereAsync(ann, view => view.HandRunning)).View!;
+        Assert.Equal(("blackjack", 6, new StakesDto(0, 10, 10, 20)), (annView.Kind, annView.MaxSeats, annView.Stakes));
+        Assert.Null(annView.Hand);
+        Assert.Equal([new CardDto("10", "hearts")], annView.BlackjackHand!.Dealer);
+        Assert.Equal(["hit", "stand", "doubleDown"], annView.BlackjackHand.Options);
+        Assert.Equal([new CardDto("10", "spades"), new CardDto("6", "diamonds")], annView.BlackjackHand.Seats.Single(s => s.Seat == 0).Cards);
+        Assert.Null((await UpdateWhereAsync(bob, view => view.HandRunning)).View!.BlackjackHand!.Options);
+        Assert.Null((await UpdateWhereAsync(cid, view => view.HandRunning)).View!.BlackjackHand!.Options);
+
+        Assert.Equal("ok", (await ann.BlackjackAct("stand")).Status);
+        Assert.Equal("ok", (await bob.BlackjackAct("stand")).Status);
+
+        foreach (var player in new[] { ann, bob, cid })
+        {
+            var views = player.Updates.ToArray().Select(u => u.View?.BlackjackHand).Where(h => h is not null).ToList();
+            foreach (var hand in views.Where(h => !h!.Finished))
+            {
+                Assert.Single(hand!.Dealer);
+                Assert.DoesNotContain(holeCard, hand.Dealer.Concat(hand.Seats.SelectMany(s => s.Cards)));
+            }
+
+            var last = (await UpdateWhereAsync(player, view => view.BlackjackHand?.Finished == true)).View!.BlackjackHand!;
+            Assert.Equal([new CardDto("10", "hearts"), holeCard], last.Dealer);
+            Assert.Equal(["loss", "loss"], last.Seats.Select(s => s.Result));
+        }
+
+        var row = Assert.Single(await ann.InvokeAsync<TableSummaryDto[]>(nameof(CasinoHub.TablesList)));
+        Assert.Equal(("blackjack", 2), (row.Kind, row.SeatsTaken));
+    }
+
+    [Fact]
+    public async Task A_blackjack_action_is_refused_at_a_poker_table_and_a_poker_action_at_a_blackjack_table()
+    {
+        var (ann, _, _) = await StartBlackjackHandAsync();
+
+        Pace();
+        var poker = await ann.Act("fold");
+        Assert.Equal(("refused", "notAllowed"), (poker.Status, poker.Refusal));
+        Assert.True((await ann.State()).Tables.Table!.HandRunning);
+
+        await ann.Call(nameof(CasinoHub.TableLeave));
+        var bob = await ConnectAsync(Bob);
+        Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableLeave))).Status);
+        Pace();
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
+        Pace();
+        var blackjack = await ann.BlackjackAct("stand");
+        Assert.Equal(("refused", "notAllowed"), (blackjack.Status, blackjack.Refusal));
     }
 
     #endregion

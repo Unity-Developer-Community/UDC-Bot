@@ -13,8 +13,16 @@ public static class TableKinds
 {
     private static readonly IReadOnlyList<TableStakes> PokerPresets = [new(1, 2), new(5, 10), new(25, 50)];
 
+    // One bet per hand, kept as the big blind (no small blind) so a saved table's stakes keep one shape.
+    private static readonly IReadOnlyList<TableStakes> BlackjackPresets = [new(0, 10), new(0, 50), new(0, 250)];
+
     /// <summary>The stakes a table of this kind can be created with; empty for a kind that has no table game yet.</summary>
-    public static IReadOnlyList<TableStakes> Presets(TableGameKind kind) => kind == TableGameKind.Poker ? PokerPresets : [];
+    public static IReadOnlyList<TableStakes> Presets(TableGameKind kind) => kind switch
+    {
+        TableGameKind.Poker => PokerPresets,
+        TableGameKind.Blackjack => BlackjackPresets,
+        _ => [],
+    };
 
     /// <summary>The preset that has this big blind (the bet of the games with one bet per hand), or <c>null</c>.</summary>
     public static TableStakes? FindStakes(TableGameKind kind, long bigBlind) => Presets(kind).FirstOrDefault(p => p.BigBlind == bigBlind);
@@ -23,6 +31,7 @@ public static class TableKinds
     public static long MinBalance(TableGameKind kind, TableStakes stakes) => kind switch
     {
         TableGameKind.Poker => PokerTableGame.MinBalanceFor(stakes),
+        TableGameKind.Blackjack => BlackjackTableGame.MinBalanceFor(stakes),
         _ => throw NoGame(kind),
     };
 
@@ -30,6 +39,7 @@ public static class TableKinds
     public static long MaxStake(TableGameKind kind, TableStakes stakes) => kind switch
     {
         TableGameKind.Poker => PokerTableGame.MaxStakeFor(stakes),
+        TableGameKind.Blackjack => BlackjackTableGame.MaxStakeFor(stakes),
         _ => throw NoGame(kind),
     };
 

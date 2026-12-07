@@ -61,6 +61,9 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
     /// <summary>The cards of the next poker hands, one list per hand (see <c>HoldemTestKit.Deck</c>); a shuffled deck when empty.</summary>
     public Queue<List<Card>> PokerDecks { get; } = new();
 
+    /// <summary>The decks of the next blackjack table hands, top card first; a shuffled deck when empty.</summary>
+    public Queue<Card[]> BlackjackTableDecks { get; } = new();
+
     /// <summary>Set before the first request, when the host is built.</summary>
     public bool AllowAiSeats { get; set; }
     public BotSettings BotSettings { get; } = new()
@@ -99,8 +102,11 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
             services.RemoveAll<Func<Blackjack>>();
             services.AddSingleton<Func<Blackjack>>(_ => () => BlackjackDecks.TryDequeue(out var cards) ? new RiggedBlackjack(cards) : new Blackjack());
             services.RemoveAll<Func<TableGameKind, TableStakes, ITableGame>>();
-            services.AddSingleton<Func<TableGameKind, TableStakes, ITableGame>>(_ => (_, stakes) =>
-                new PokerTableGame(stakes, () => PokerDecks.TryDequeue(out var cards) ? cards : HoldemDeck.Shuffled()));
+            services.AddSingleton<Func<TableGameKind, TableStakes, ITableGame>>(_ => (kind, stakes) => kind switch
+            {
+                TableGameKind.Blackjack => new BlackjackTableGame(stakes, players => BlackjackTableDecks.TryDequeue(out var cards) ? cards : BlackjackTableGame.ShuffledDeck(players)),
+                _ => new PokerTableGame(stakes, () => PokerDecks.TryDequeue(out var cards) ? cards : HoldemDeck.Shuffled()),
+            });
             // The tables' clocks move only when a test ticks them (TableService.TickAsync), not on a real second.
             services.Remove(services.Single(d => d.ImplementationType == typeof(TablesSweeper)));
             services.RemoveAll<TimeProvider>();

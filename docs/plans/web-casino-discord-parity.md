@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.6.
+Status: approved; next: #417.7.
 
 ## Goal
 
@@ -106,9 +106,13 @@ Needs you: nothing.
 
 Depends on: #417.5.
 
-- [ ] `BlackjackTableGame`, save and restore, AI seats, `BlackjackTableAct`, DTOs; unit, restore and hub tests (AC10, AC12, AC13); `CasinoWeb/README.md`.
-- [ ] Blackjack's presets (bets 10, 50, 250) and its `TableKinds` entries (`Presets`, `MinBalance`, `MaxStake`), with the poker-only assertions in `TableKindsTests` and `TableHubTests` updated.
+- [x] `BlackjackTableGame`, save and restore, AI seats, `BlackjackTableAct`, DTOs; unit, restore and hub tests (AC10, AC12, AC13); `CasinoWeb/README.md`.
+- [x] Blackjack's presets (bets 10, 50, 250) and its `TableKinds` entries (`Presets`, `MinBalance`, `MaxStake`), with the poker-only assertions in `TableKindsTests` and `TableHubTests` updated.
 
+Decided during the run: a Blackjack table's hand travels in a new `blackjackHand` field of `TableViewDto`, next to the poker `hand` (null at the other game), not in one polymorphic `hand`; the existing poker DTO and its tests keep their shape and each game's client reads its own typed field, so #417.7 adds `rpsHand` the same way; the alternative is one `hand` with a JSON type discriminator; change it in `TableHubModels.cs`.
+Decided during the run: `Table` deals a hand with no human candidate in it unless the game says `NeedsHuman` (`ITableGame`, false by default, true at Blackjack: one AI seat is enough for `MinPlayers` 1, so AC10 needs it), which leaves poker as before (AC14); the alternative is the rule for every game; change it in `ITableGame` and `Table.StartHandAsync`.
+Decided during the run: `TableService.ActAsync` takes the game the action is for (default poker) and refuses `notAllowed` at another game's table, so `BlackjackTableAct("stand")` at a poker table (or `PokerAct("fold")` at a Blackjack table) cannot act there; the alternative is each game's own action words doing the check; change it in `TableService.ActAsync`.
+Decided during the run: the options of the player to act always offer `doubleDown`, and a double down the balance cannot cover is refused as `insufficientBalance` (the hand goes on), since the table game does not know balances and `LimitStake` changes nothing (AC10); the alternative is hiding it from the view with the balance read on each push; change it in `BlackjackTableGame.Round.View`.
 Visible after: nothing in the browser yet.
 Needs you: nothing.
 
