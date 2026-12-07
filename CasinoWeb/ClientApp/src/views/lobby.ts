@@ -12,10 +12,23 @@ export const GAMES: readonly Game[] = [
   { id: 'poker', title: 'Poker', description: 'Texas Hold\'em against other members at shared tables.' },
 ];
 
+export interface TokenTool {
+  id: string;
+  description: string;
+  title: string;
+}
+
+/** The things a member does with their tokens outside a game; each opens a screen. */
+export const TOKEN_TOOLS: readonly TokenTool[] = [
+  { id: 'history', title: 'History', description: 'Every token you won, lost, gifted or received.' },
+  { id: 'gift', title: 'Gift', description: 'Send tokens to another member.' },
+];
+
 /**
  * The game entries. The games in `playable` open through `onOpen`; the others say in text that they are not available yet.
+ * The `Tokens` list follows only when `onOpenTool` is given, as the tools need the connection.
  */
-export function renderLobby(playable: ReadonlySet<string>, onOpen: (gameId: string) => void): HTMLElement {
+export function renderLobby(playable: ReadonlySet<string>, onOpen: (gameId: string) => void, onOpenTool?: (toolId: string) => void): HTMLElement {
   return h(
     'main',
     { class: 'lobby' },
@@ -33,6 +46,30 @@ export function renderLobby(playable: ReadonlySet<string>, onOpen: (gameId: stri
           { 'class': 'game', 'data-game': game.id },
           h('h2', {}, game.title),
           h('p', {}, game.description),
+          button,
+        );
+      }),
+    ),
+    ...(onOpenTool ? [renderTokenTools(onOpenTool)] : []),
+  );
+}
+
+function renderTokenTools(onOpenTool: (toolId: string) => void): HTMLElement {
+  return h(
+    'section',
+    { class: 'tokens-section' },
+    h('h2', {}, 'Tokens'),
+    h(
+      'ul',
+      { class: 'games tools' },
+      ...TOKEN_TOOLS.map((tool) => {
+        const button = h('button', { class: 'button', type: 'button' }, 'Open');
+        button.addEventListener('click', () => onOpenTool(tool.id));
+        return h(
+          'li',
+          { 'class': 'tool', 'data-tool': tool.id },
+          h('h3', {}, tool.title),
+          h('p', {}, tool.description),
           button,
         );
       }),

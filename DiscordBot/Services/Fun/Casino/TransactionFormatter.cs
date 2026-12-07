@@ -1,27 +1,30 @@
-using Discord.WebSocket;
 using DiscordBot.Domain;
 
 namespace DiscordBot.Services.Fun.Casino;
 
+/// <summary>
+/// The title and wording of a history row, shared by the Discord history and the web casino's. Names come from
+/// <c>displayNameOf</c> (a user ID to a display name, <c>null</c> when the member is not in the guild), so the web, which has no
+/// guild cache, passes the names the bot stored.
+/// </summary>
 public class TransactionFormatter
 {
     public (string emoji, string title, string description) Format(
-        TokenTransaction transaction, SocketGuild guild, bool showUserInfo = false)
+        TokenTransaction transaction, Func<string, string?> displayNameOf, bool showUserInfo = false)
     {
         var (emoji, title, description) = transaction.Kind switch
         {
             TransactionKind.TokenInitialisation => ("🎯", "Account Created", ""),
             TransactionKind.DailyReward => ("📅", "Daily Reward", ""),
-            TransactionKind.Gift => FormatGift(transaction, guild),
+            TransactionKind.Gift => FormatGift(transaction, displayNameOf),
             TransactionKind.Game => FormatGame(transaction),
-            TransactionKind.Admin => FormatAdmin(transaction, guild),
+            TransactionKind.Admin => FormatAdmin(transaction, displayNameOf),
             _ => ("❓", transaction.TransactionType, "")
         };
 
         if (showUserInfo)
         {
-            var user = guild.GetUser(ulong.Parse(transaction.UserID));
-            var username = user?.DisplayName ?? "Unknown User";
+            var username = displayNameOf(transaction.UserID) ?? "Unknown User";
             return (emoji, $"{username}: {title}", description);
         }
 
@@ -29,14 +32,14 @@ public class TransactionFormatter
     }
 
     private static (string emoji, string title, string description) FormatGift(
-        TokenTransaction transaction, SocketGuild guild)
+        TokenTransaction transaction, Func<string, string?> displayNameOf)
     {
-        SocketGuildUser? user = null;
+        string? name = null;
         var userId = transaction.Details?.GetValueOrDefault(transaction.Amount >= 0 ? "from" : "to");
-        if (userId != null) user = guild.GetUser(ulong.Parse(userId));
+        if (userId != null) name = displayNameOf(userId);
 
         string title = transaction.Amount > 0 ? "Gift Received" : "Gift Sent";
-        if (user != null) title = transaction.Amount > 0 ? $"Gift from {user.DisplayName}" : $"Gift to {user.DisplayName}";
+        if (name != null) title = transaction.Amount > 0 ? $"Gift from {name}" : $"Gift to {name}";
 
         return ("🎁", title, "");
     }
@@ -53,12 +56,12 @@ public class TransactionFormatter
     }
 
     private static (string emoji, string title, string description) FormatAdmin(
-        TokenTransaction transaction, SocketGuild guild)
+        TokenTransaction transaction, Func<string, string?> displayNameOf)
     {
         var adminId = transaction.Details?.GetValueOrDefault("admin");
         var action = transaction.Details?.GetValueOrDefault("action");
-        SocketGuildUser? admin = null;
-        if (adminId != null) admin = guild.GetUser(ulong.Parse(adminId));
+        string? adminName = null;
+        if (adminId != null) adminName = displayNameOf(adminId);
 
         string title = action switch
         {
@@ -72,7 +75,7 @@ public class TransactionFormatter
             _ => ""
         };
 
-        if (admin != null) title += $" by Admin {admin.DisplayName}";
+        if (adminName != null) title += $" by Admin {adminName}";
 
         return ("⚙️", title, description);
     }

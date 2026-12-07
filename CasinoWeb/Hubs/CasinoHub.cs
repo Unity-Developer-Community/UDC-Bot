@@ -2,7 +2,9 @@ using System.Security.Claims;
 using CasinoWeb.Auth;
 using CasinoWeb.Games;
 using CasinoWeb.Tables;
+using CasinoWeb.Tokens;
 using DiscordBot.Services.Fun.Casino;
+using DiscordBot.Services.Logging;
 using DiscordBot.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -14,7 +16,17 @@ namespace CasinoWeb.Hubs;
 /// results. The membership, rate limit and casino switch are applied by <see cref="CasinoHubFilter"/>.
 /// </summary>
 [Authorize]
-public sealed class CasinoHub(SlotsService slots, SlotsWinAnnouncer announcer, WebBlackjackService blackjack, CasinoService casino, BotSettings settings, TableService tables) : Hub
+public sealed class CasinoHub(
+    SlotsService slots,
+    SlotsWinAnnouncer announcer,
+    WebBlackjackService blackjack,
+    CasinoService casino,
+    BotSettings settings,
+    TableService tables,
+    MemberDirectory members,
+    TokenGiftService gifts,
+    TokenHistoryService history,
+    ILoggingService logging) : Hub
 {
     // Set when this connection was counted as present, so the disconnection is counted only for a connection that was.
     private const string PresentKey = "casino.present";
@@ -90,6 +102,40 @@ public sealed class CasinoHub(SlotsService slots, SlotsWinAnnouncer announcer, W
             ? new DailyClaimDto("ok", awarded, balance, new DailyInfo(reward, settings.Casino.DailyRewardIntervalSeconds))
             : new DailyClaimDto("notYet", 0, balance, DailyInfo.Create(reward, nextRewardTime));
     }
+
+    #region Tokens
+
+    /// <summary>Up to 10 members whose name contains <paramref name="text"/> (2 to 32 characters, else none): the possible recipients of a gift.</summary>
+    [GameAction]
+    public async Task<IReadOnlyList<MemberDto>> MembersSearch(string text) => [.. (await members.SearchAsync(UserId, text)).Select(MemberDto.From)];
+
+    /// <summary>The same transfer as <c>/casino tokens gift</c>. The recipient's open pages get the new balance and a notice.</summary>
+    /// <param name="recipientId">A member the search lists, as text: Discord IDs exceed JavaScript's safe integers.</param>
+    [GameAction]
+    public async Task<GiftResultDto> GiftTokens(string recipientId, long amount)
+    {
+        var result = await gifts.GiftAsync(UserId, DisplayName, recipientId, amount);
+        if (result is { Status: GiftStatus.Ok, RecipientBalance: { } recipientBalance })
+        {
+            // The tokens have moved: a failed push must not make the sender retry a gift already made.
+            try
+            {
+                await Clients.User(result.RecipientId).SendAsync("BalanceChanged", new BalanceChangedDto(recipientBalance, new GiftNoticeDto(result.SenderName, amount)));
+            }
+            catch (Exception e)
+            {
+                await logging.LogChannelAndFile($"CasinoHub: ERROR notifying {result.RecipientId} of a gift: {e.Message}", ExtendedLogSeverity.Error);
+            }
+        }
+        return GiftResultDto.From(result);
+    }
+
+    /// <summary>The member's transactions, newest first, 20 at a time.</summary>
+    /// <param name="beforeId">The ID of the last row already shown, or <c>null</c> for the newest page.</param>
+    [GameAction]
+    public async Task<HistoryPageDto> History(int? beforeId) => HistoryPageDto.From(await history.GetPageAsync(UserId, beforeId));
+
+    #endregion
 
     #region Poker tables
 

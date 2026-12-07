@@ -253,6 +253,50 @@ export interface DailyClaim {
   status: DailyClaimStatus;
 }
 
+/** A gift recipient the search lists. The id is text: Discord ids exceed JavaScript's safe integers. */
+export interface Member {
+  id: string;
+  name: string;
+}
+
+export type GiftStatus = 'failed' | 'insufficientTokens' | 'invalidAmount' | 'ok' | 'self' | 'unknownRecipient';
+
+/** A refusal changes nothing. `balance` is the sender's balance after an `ok` gift; null when it could not be read and for a refusal. */
+export interface GiftResult {
+  balance: number | null;
+  recipientName: string;
+  status: GiftStatus;
+}
+
+/** A row of the token history, worded as `/casino tokens history` words it. */
+export interface HistoryRow {
+  amount: number;
+  /** An ISO time. */
+  createdAt: string;
+  description: string;
+  emoji: string;
+  /** The next page is asked for with the last row's id. */
+  id: number;
+  title: string;
+}
+
+export interface HistoryPage {
+  /** Whether older rows exist. */
+  hasMore: boolean;
+  rows: HistoryRow[];
+}
+
+export interface GiftNotice {
+  amount: number;
+  from: string;
+}
+
+/** Pushed as `BalanceChanged` when a gift reaches the member. */
+export interface BalanceChanged {
+  balance: number;
+  gift: GiftNotice | null;
+}
+
 /** The messages of the `HubException`s a refused call carries (`CasinoWeb/Hubs/HubErrors.cs`). */
 export const HUB_ERRORS = ['casino-closed', 'session-expired', 'slow-down'] as const;
 export type HubErrorCode = typeof HUB_ERRORS[number];

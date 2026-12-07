@@ -1,4 +1,4 @@
-import type { BlackjackAction, BlackjackPlay, DailyClaim, HubErrorCode, HubState, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableSummary, TableUpdate } from '@/protocol';
+import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableSummary, TableUpdate } from '@/protocol';
 
 import { hubErrorCode } from '@/protocol';
 
@@ -45,6 +45,26 @@ export class CasinoApi {
 
   async getState(): Promise<HubState> {
     return this.call('GetState');
+  }
+
+  /** Gifts tokens to a member the search lists; the server refuses anyone else. */
+  async giftTokens(recipientId: string, amount: number): Promise<GiftResult> {
+    return this.call('GiftTokens', recipientId, amount);
+  }
+
+  /** The token history, newest first, 20 rows a page; `beforeId` is the id of the last row already shown. */
+  async history(beforeId: number | null): Promise<HistoryPage> {
+    return this.call('History', beforeId);
+  }
+
+  /** Up to 10 members whose name contains `text` (2 to 32 characters; the server finds nobody for another length). */
+  async membersSearch(text: string): Promise<Member[]> {
+    return this.call('MembersSearch', text);
+  }
+
+  /** Calls `handler` when the balance changed because of someone else, as when a gift arrives. */
+  onBalanceChanged(handler: (change: BalanceChanged) => void): () => void {
+    return this.hub.on('BalanceChanged', handler);
   }
 
   /** Calls `handler` each time the connection comes back after it was lost: what the server kept per connection is gone then. */

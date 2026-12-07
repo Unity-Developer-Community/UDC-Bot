@@ -18,6 +18,7 @@ const me: Me = { avatarUrl: 'https://cdn.example/a.png', balance: 500, casinoEna
 async function openBlackjackAndClaim(claim: DailyClaim): Promise<HTMLElement> {
   const connection = {
     invoke: vi.fn(async () => Promise.resolve(claim)),
+    on: () => () => {},
     onSessionLost: () => () => {},
     onStatus: () => () => {},
     start: async () => Promise.resolve(),

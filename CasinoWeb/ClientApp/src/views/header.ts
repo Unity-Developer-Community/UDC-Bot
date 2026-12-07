@@ -2,8 +2,8 @@ import type { Me } from '@/api';
 import type { ConnectionStatus } from '@/connection';
 import type { DailyClaim } from '@/protocol';
 
-import { CallRefusedError } from '@/casinoApi';
 import { h } from '@/dom';
+import { refusalMessage } from '@/views/refusal';
 
 const STATUS_TEXT: Record<ConnectionStatus, string> = {
   connected: 'Connected',
@@ -36,20 +36,6 @@ export function formatCountdown(seconds: number): string {
 
 const TOAST_MS = 4000;
 
-function refusalToast(error: unknown): string {
-  if (error instanceof CallRefusedError) {
-    switch (error.code) {
-      case 'casino-closed':
-        return 'The casino is closed right now.';
-      case 'session-expired':
-        return 'Your login ended.';
-      case 'slow-down':
-        return 'Slow down: try again in a moment.';
-    }
-  }
-  return 'Could not claim the daily reward. Check your connection and try again.';
-}
-
 export interface HeaderOptions {
   /** Claims the daily reward. Without one the header shows no daily button. */
   onClaim?: () => Promise<DailyClaim>;
@@ -59,8 +45,12 @@ export interface HeaderOptions {
 
 export interface Header {
   element: HTMLElement;
+  /** Adds tokens to the shown balance without taking the server's, which may already hold a result still being animated. */
+  addTokens: (tokens: number) => void;
   setBalance: (balance: number) => void;
   setStatus: (status: ConnectionStatus) => void;
+  /** Shows a short notice under the header for a few seconds. */
+  showToast: (text: string) => void;
 }
 
 export function renderHeader(me: Me, onLogout: () => void, options: HeaderOptions = {}): Header {
@@ -124,6 +114,13 @@ export function renderHeader(me: Me, onLogout: () => void, options: HeaderOption
     balance.textContent = `${formatBalance(next)} tokens`;
   }
 
+  // The server's balance already holds the result of a hand or a spin whose animation may still be running, which the games hold
+  // back until it ends: tokens that arrive meanwhile (a claim, a gift) are added to what is shown instead.
+  function addTokens(tokens: number): void {
+    if (shownBalance !== null)
+      setBalance(shownBalance + tokens);
+  }
+
   dailyButton.addEventListener('click', () => {
     if (!onClaim || claiming)
       return;
@@ -134,16 +131,13 @@ export function renderHeader(me: Me, onLogout: () => void, options: HeaderOption
       // At least a second for notYet: a countdown of 0 would turn the button straight back into the claim button.
       startCountdown(claim.status === 'ok' ? claim.daily.secondsUntilNext : Math.max(1, claim.daily.secondsUntilNext));
       if (claim.status === 'ok') {
-        // Added to what is shown instead of taking the returned balance: that one already holds the result of a hand or
-        // a spin whose animation may still be running, which the games hold back until it ends.
-        if (shownBalance !== null)
-          setBalance(shownBalance + claim.awarded);
+        addTokens(claim.awarded);
         showToast(`Daily reward: +${formatBalance(claim.awarded)} tokens`);
       }
       else {
         showToast(`Already claimed. Next daily in ${formatCountdown(secondsLeft())}`);
       }
-    }, (error: unknown) => showToast(refusalToast(error))).finally(() => {
+    }, (error: unknown) => showToast(refusalMessage(error, 'Could not claim the daily reward. Check your connection and try again.'))).finally(() => {
       claiming = false;
       renderDaily();
     });
@@ -175,11 +169,13 @@ export function renderHeader(me: Me, onLogout: () => void, options: HeaderOption
 
   return {
     element,
+    addTokens,
     setBalance,
     setStatus(next) {
       status.hidden = next === 'idle';
       status.dataset.status = next;
       status.textContent = `${STATUS_ICON[next]} ${STATUS_TEXT[next]}`;
     },
+    showToast,
   };
 }

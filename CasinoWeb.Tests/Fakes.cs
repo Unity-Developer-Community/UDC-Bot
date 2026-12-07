@@ -83,12 +83,24 @@ public sealed class FakeCasinoRepo : ICasinoRepo
         return Task.FromResult(user);
     }
 
+    /// <summary>Makes every account read fail once a transfer has moved tokens, as when the database drops just after it.</summary>
+    public bool FailReadsAfterTransfer { get; set; }
+
+    private bool _transferred;
+
     public Task<CasinoUser> GetCasinoUser(string userId) =>
-        Task.FromResult(Users.GetValueOrDefault(userId)!);
+        FailReadsAfterTransfer && _transferred
+            ? throw new InvalidOperationException("The database is down.")
+            : Task.FromResult(Users.GetValueOrDefault(userId)!);
 
     public Task<TokenTransaction> InsertTransaction(TokenTransaction tokenTransaction)
     {
-        Transactions.Add(tokenTransaction);
+        lock (Transactions)
+        {
+            // Like the table's serial column: every row gets the next ID.
+            tokenTransaction.Id = Transactions.Count == 0 ? 1 : Transactions.Max(t => t.Id) + 1;
+            Transactions.Add(tokenTransaction);
+        }
         return Task.FromResult(tokenTransaction);
     }
 
@@ -112,7 +124,17 @@ public sealed class FakeCasinoRepo : ICasinoRepo
         user.Tokens -= amount;
         return Task.FromResult<long?>(user.Tokens);
     }
-    public Task<long?> TransferTokens(string fromUserId, string toUserId, long amount, DateTime updatedAt) => throw new NotSupportedException();
+
+    /// <summary>Like the SQL statement: moves the amount only when both accounts exist and the sender's balance covers it.</summary>
+    public Task<long?> TransferTokens(string fromUserId, string toUserId, long amount, DateTime updatedAt)
+    {
+        if (!Users.TryGetValue(fromUserId, out var from) || !Users.TryGetValue(toUserId, out var to) || from.Tokens < amount)
+            return Task.FromResult<long?>(null);
+        from.Tokens -= amount;
+        to.Tokens += amount;
+        _transferred = true;
+        return Task.FromResult<long?>(to.Tokens);
+    }
 
     /// <summary>Like the SQL statement: pays and stamps the claim only when the last one is at or before <paramref name="eligibleBefore"/>.</summary>
     public Task<long?> ClaimDailyReward(string userId, long reward, DateTime now, DateTime eligibleBefore)
@@ -124,10 +146,50 @@ public sealed class FakeCasinoRepo : ICasinoRepo
         return Task.FromResult<long?>(user.Tokens);
     }
     public Task<IList<CasinoUser>> GetCasinoUserNames() => throw new NotSupportedException();
-    public Task SetDisplayName(string userId, string? displayName) => throw new NotSupportedException();
+    public Task SetDisplayName(string userId, string? displayName)
+    {
+        if (Users.TryGetValue(userId, out var user))
+            user.DisplayName = displayName;
+        return Task.FromResult(0);
+    }
+
+    /// <summary>Makes every name read fail, as when the bot has not added the name column yet.</summary>
+    public Exception? NameReadFailure { get; set; }
+
+    public Task<IList<CasinoUser>> GetNamedCasinoUsers(string[] userIds)
+    {
+        if (NameReadFailure is { } failure)
+            throw failure;
+        return Task.FromResult<IList<CasinoUser>>([.. Users.Values.Where(u => u.DisplayName is not null && userIds.Contains(u.UserID)).Select(NameOnly)]);
+    }
+
+    /// <summary>Like the SQL statement: a literal, case-insensitive contains over named accounts, names starting with the text first, then alphabetical.</summary>
+    public Task<IList<CasinoUser>> SearchCasinoUsersByName(string text, string exceptUserId, int limit)
+    {
+        if (NameReadFailure is { } failure)
+            throw failure;
+        var found = Users.Values
+            .Where(u => u.DisplayName is not null && u.UserID != exceptUserId && u.DisplayName.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(u => u.DisplayName!.StartsWith(text, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(u => u.DisplayName!.ToLowerInvariant(), StringComparer.Ordinal)
+            .ThenBy(u => u.UserID, StringComparer.Ordinal)
+            .Take(limit)
+            .Select(NameOnly);
+        return Task.FromResult<IList<CasinoUser>>([.. found]);
+    }
+
+    private static CasinoUser NameOnly(CasinoUser user) => new() { UserID = user.UserID, DisplayName = user.DisplayName };
     public Task DeleteCasinoUser(string userId) => throw new NotSupportedException();
     public Task ClearAllCasinoUsers() => throw new NotSupportedException();
     public Task<IList<TokenTransaction>> GetUserTransactionHistory(string userId, int limit) => throw new NotSupportedException();
+
+    public Task<IList<TokenTransaction>> GetUserTransactionsBefore(string userId, int beforeId, int limit)
+    {
+        lock (Transactions)
+        {
+            return Task.FromResult<IList<TokenTransaction>>([.. Transactions.Where(t => t.UserID == userId && t.Id < beforeId).OrderByDescending(t => t.Id).Take(limit)]);
+        }
+    }
     public Task<IList<TokenTransaction>> GetRecentTransactions(int limit) => throw new NotSupportedException();
     public Task ClearAllTransactions() => throw new NotSupportedException();
     public Task<IList<TokenTransaction>> GetTransactionsOfType(string transactionType) => throw new NotSupportedException();

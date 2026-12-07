@@ -160,7 +160,8 @@ h1, h2, p {
   list-style: none;
 }
 
-.game {
+.game,
+.tool {
   display: grid;
   gap: 0.75rem;
   justify-items: start;
@@ -170,8 +171,64 @@ h1, h2, p {
   border-radius: 0.75rem;
 }
 
-.game p {
+.game p,
+.tool p {
   color: var(--color-muted);
+}
+
+.tokens-section {
+  display: grid;
+  gap: 1rem;
+}
+
+.tool h3 {
+  margin: 0;
+}
+
+.gift-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.bet-input.recipient-input {
+  width: 100%;
+  max-width: 20rem;
+}
+
+.members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-row {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+}
+
+.history-title {
+  font-weight: 600;
+}
+
+.history-detail,
+.history-description {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .button.small {

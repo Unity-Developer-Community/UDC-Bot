@@ -8,7 +8,9 @@ import { renderBlackjackScreen } from '@/games/blackjack/blackjackPage';
 import { renderPokerScreen } from '@/games/poker/pokerPage';
 import { renderSlotsScreen } from '@/games/slots/slotsPage';
 import { loginUrl, resolveScreen } from '@/routes';
+import { renderGiftScreen } from '@/views/gift';
 import { renderHeader } from '@/views/header';
+import { renderHistoryScreen } from '@/views/history';
 import { renderLobby } from '@/views/lobby';
 import { statusPage } from '@/views/pages';
 
@@ -79,6 +81,17 @@ export async function startApp(root: HTMLElement, deps: AppDeps = {}): Promise<v
         }
         : undefined;
       const header = renderHeader(session.me, onLogout, { onClaim });
+      // A gift reaches the page from another member: the tokens are added to what is shown, as for a claim, and the games' bet limits follow.
+      api?.onBalanceChanged((change) => {
+        if (change.gift) {
+          header.addTokens(change.gift.amount);
+          screen?.addTokens?.(change.gift.amount);
+          header.showToast(`${change.gift.from} gifted you ${change.gift.amount.toLocaleString('en-US')} tokens`);
+        }
+        else {
+          header.setBalance(change.balance);
+        }
+      });
       if (connection) {
         connection.onStatus(header.setStatus);
         header.setStatus(connection.status);
@@ -98,7 +111,32 @@ export async function startApp(root: HTMLElement, deps: AppDeps = {}): Promise<v
       function showLobby(): void {
         screen?.destroy();
         screen = undefined;
-        show(header.element, renderLobby(new Set(api ? Object.keys(screens) : []), openGame));
+        show(header.element, renderLobby(new Set(api ? Object.keys(screens) : []), openGame, api ? openTool : undefined));
+      }
+      function openTool(toolId: string): void {
+        if (!api)
+          return;
+        const back = (): void => showLobby();
+        let opened: { element: HTMLElement; destroy: () => void } | undefined;
+        if (toolId === 'history') {
+          opened = renderHistoryScreen({ api, onBack: back });
+        }
+        else if (toolId === 'gift') {
+          opened = renderGiftScreen({
+            api,
+            onBack: back,
+            onBalance: header.setBalance,
+            onSent: (text) => {
+              showLobby();
+              header.showToast(text);
+            },
+          });
+        }
+        if (!opened)
+          return;
+        screen?.destroy();
+        screen = opened;
+        show(header.element, opened.element);
       }
       function openGame(gameId: string): void {
         const render = screens[gameId];

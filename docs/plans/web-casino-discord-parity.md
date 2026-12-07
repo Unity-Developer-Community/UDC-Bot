@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.2.
+Status: approved; next: #417.3.
 
 ## Goal
 
@@ -58,10 +58,14 @@ Needs you: nothing.
 
 Depends on: #417.1.
 
-- [ ] Bot: `TransactionFormatter` name lookup, keyset history query; tests.
-- [ ] Casino: name reader with the missing-column fallback, `MembersSearch`, `GiftTokens`, `History`, `BalanceChanged`; hub tests (AC2–AC5, AC15); `CasinoWeb/README.md`.
-- [ ] Client: lobby `Tokens` list, Gift and History screens, header balance and toast on `BalanceChanged`; vitest; screenshots at 1280 × 720 and 390 px.
+- [x] Bot: `TransactionFormatter` name lookup, keyset history query; tests.
+- [x] Casino: name reader with the missing-column fallback, `MembersSearch`, `GiftTokens`, `History`, `BalanceChanged`; hub tests (AC2–AC5, AC15); `CasinoWeb/README.md`.
+- [x] Client: lobby `Tokens` list, Gift and History screens, header balance and toast on `BalanceChanged`; vitest; screenshots at 1280 × 720 and 390 px.
 
+Decided during the run: `BalanceChanged` carries `{balance, gift: {from, amount}}` instead of `(balance, giftFrom?)`, because the notice `<name> gifted you N tokens` needs N, and the recipient's header adds the gift to the balance it shows instead of taking `balance` (the same rule as the daily claim, so a spin still being animated is not revealed early); the alternative is the plan's two arguments with the client working N out from the balance difference; change it in `TokenHubModels.cs` and `app.ts`.
+Decided during the run: the history query takes the page size (`GetUserTransactionsBefore(userId, beforeId, limit)`) and the casino asks for 21 rows to know whether `Show more` is needed, instead of a fixed `LIMIT 20`; the alternative is a fixed 20 and a `Show more` that may open an empty page; change it in `TokenHistoryService`.
+Decided during the run: the gift's log line and the recipient's notice name the sender by the name the bot stored, falling back to the Discord name of the web login when the bot has not named them yet; the alternative is always the login name; change it in `TokenGiftService`. The log line therefore carries guild display names where `/casino tokens gift` logs account usernames, because the casino stores no usernames; the alternative is the sender's username from the login claims and the stored name for the recipient.
+Decided during the run: a gift that moved the tokens always answers `ok`: a failed balance read after the transfer sends `balance: null` (the client leaves the header alone), skips the recipient's push when their balance is unknown, and the failure is logged as an error, so the member never retries a gift already made; the alternative is failing the call; change it in `TokenGiftService` and `CasinoHub.GiftTokens`.
 Visible after: gifting and the token history in the browser.
 Needs you: gift a small amount to a second account and compare both histories on the web and in Discord (at the end).
 

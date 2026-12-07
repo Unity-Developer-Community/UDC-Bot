@@ -74,6 +74,25 @@ public interface ICasinoRepo
     [Sql($"UPDATE {CasinoProps.CasinoTableName} SET {CasinoProps.DisplayName} = @displayName WHERE {CasinoProps.UserID} = @userId AND {CasinoProps.DisplayName} IS DISTINCT FROM @displayName")]
     Task SetDisplayName(string userId, string? displayName);
 
+    /// <summary>The named accounts among <paramref name="userIds"/>, with only <c>UserID</c> and <c>DisplayName</c> filled in. An account
+    /// without a name (unknown, or the member left) is not returned. Insight expands the list into one parameter per ID, hence the
+    /// <c>ARRAY[...]</c> around it.</summary>
+    [Sql($"SELECT {CasinoProps.UserID}, {CasinoProps.DisplayName} FROM {CasinoProps.CasinoTableName} WHERE {CasinoProps.UserID} = ANY(ARRAY[@userIds]) AND {CasinoProps.DisplayName} IS NOT NULL")]
+    Task<IList<CasinoUser>> GetNamedCasinoUsers(string[] userIds);
+
+    /// <summary>
+    /// Up to <paramref name="limit"/> named accounts whose name contains <paramref name="text"/>, case ignored and with no
+    /// wildcard (<c>%</c> and <c>_</c> are ordinary characters), never <paramref name="exceptUserId"/>. Names starting with the
+    /// text come first, then alphabetical. Only <c>UserID</c> and <c>DisplayName</c> are filled in.
+    /// </summary>
+    [Sql($@"
+    SELECT {CasinoProps.UserID}, {CasinoProps.DisplayName} FROM {CasinoProps.CasinoTableName}
+    WHERE {CasinoProps.DisplayName} IS NOT NULL AND {CasinoProps.UserID} <> @exceptUserId
+      AND strpos(lower({CasinoProps.DisplayName}), lower(@text)) > 0
+    ORDER BY (strpos(lower({CasinoProps.DisplayName}), lower(@text)) = 1) DESC, lower({CasinoProps.DisplayName}), {CasinoProps.UserID}
+    LIMIT @limit")]
+    Task<IList<CasinoUser>> SearchCasinoUsersByName(string text, string exceptUserId, int limit);
+
     [Sql($"DELETE FROM {CasinoProps.CasinoTableName} WHERE {CasinoProps.UserID} = @userId")]
     Task DeleteCasinoUser(string userId);
 
@@ -89,6 +108,13 @@ public interface ICasinoRepo
 
     [Sql($"SELECT * FROM {CasinoProps.TransactionTableName} WHERE {CasinoProps.TransactionUserID} = @userId ORDER BY {CasinoProps.TransactionCreatedAt} DESC LIMIT @limit")]
     Task<IList<TokenTransaction>> GetUserTransactionHistory(string userId, int limit);
+
+    /// <summary>
+    /// One page of a user's history, newest first, of the rows with an ID below <paramref name="beforeId"/>. Keyed on the ID rather
+    /// than an offset, so rows added while the reader pages never shift a page.
+    /// </summary>
+    [Sql($"SELECT * FROM {CasinoProps.TransactionTableName} WHERE {CasinoProps.TransactionUserID} = @userId AND {CasinoProps.TransactionId} < @beforeId ORDER BY {CasinoProps.TransactionId} DESC LIMIT @limit")]
+    Task<IList<TokenTransaction>> GetUserTransactionsBefore(string userId, int beforeId, int limit);
 
     [Sql($"SELECT * FROM {CasinoProps.TransactionTableName} ORDER BY {CasinoProps.TransactionCreatedAt} DESC LIMIT @limit")]
     Task<IList<TokenTransaction>> GetRecentTransactions(int limit);

@@ -3,6 +3,7 @@ using CasinoWeb.Configuration;
 using CasinoWeb.Data;
 using CasinoWeb.Games;
 using CasinoWeb.Tables;
+using CasinoWeb.Tokens;
 using DiscordBot.Domain;
 using DiscordBot.Services;
 using DiscordBot.Services.Fun.Casino;
@@ -40,8 +41,19 @@ public static class HubSetup
         services.AddSingleton<WebBlackjackService>();
         services.AddHostedService<BlackjackSweeper>();
         services.AddCasinoTables();
+        services.AddCasinoTokens();
         services.AddSlotsAnnouncements();
         services.AddSignalR(options => options.AddFilter<CasinoHubFilter>());
+        return services;
+    }
+
+    /// <summary>Gifts and the token history, which name members from what the bot stored on the accounts.</summary>
+    private static IServiceCollection AddCasinoTokens(this IServiceCollection services)
+    {
+        services.AddSingleton<MemberDirectory>();
+        services.AddSingleton<TransactionFormatter>();
+        services.AddSingleton<TokenGiftService>();
+        services.AddSingleton<TokenHistoryService>();
         return services;
     }
 

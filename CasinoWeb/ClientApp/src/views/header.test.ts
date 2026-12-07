@@ -150,3 +150,32 @@ describe('renderHeader daily reward', () => {
     expect(button(element).textContent).toBe('Next daily in 24h 0m');
   });
 });
+
+describe('renderHeader notices and added tokens', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('adds tokens to the shown balance instead of replacing it', () => {
+    const header = renderHeader(me, vi.fn());
+
+    header.addTokens(250);
+
+    expect(balanceText(header.element)).toBe('1,250 tokens');
+  });
+
+  it('shows a notice for a few seconds', () => {
+    const header = renderHeader(me, vi.fn());
+
+    header.showToast('Grace gifted you 5 tokens');
+    expect(toast(header.element).hidden).toBe(false);
+    expect(toast(header.element).textContent).toBe('Grace gifted you 5 tokens');
+    vi.advanceTimersByTime(4000);
+
+    expect(toast(header.element).hidden).toBe(true);
+  });
+});

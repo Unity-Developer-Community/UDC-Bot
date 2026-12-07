@@ -369,7 +369,7 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
                 foreach (var transaction in transactions)
                 {
                     var amountText = transaction.Amount >= 0 ? $"+{transaction.Amount}" : transaction.Amount.ToString();
-                    var (emoji, transactionTitle, transactionDescription) = TransactionFormatter.Format(transaction, Context.Guild, isAllUsersRequest);
+                    var (emoji, transactionTitle, transactionDescription) = TransactionFormatter.Format(transaction, id => Context.Guild.GetUser(ulong.Parse(id))?.DisplayName, isAllUsersRequest);
 
                     embed.AddField($"{emoji} {transactionTitle}",
                         $"{amountText} tokens - *{TimestampTag.FromDateTime(transaction.CreatedAt)}*\n{transactionDescription}",

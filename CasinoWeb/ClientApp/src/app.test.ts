@@ -37,6 +37,7 @@ describe('startApp', () => {
   it('shows the daily button only when the casino is open and there is a connection', async () => {
     const connection = {
       invoke: vi.fn(async () => new Promise(() => {})),
+      on: () => () => {},
       onSessionLost: () => () => {},
       onStatus: () => () => {},
       start: async () => Promise.resolve(),
@@ -57,6 +58,7 @@ describe('startApp', () => {
     const invoke = vi.fn(async () => Promise.resolve({ awarded: 100, balance: 99_999, daily: { secondsUntilNext: 86_400, tokens: 100 }, status: 'ok' }));
     const connection = {
       invoke,
+      on: () => () => {},
       onSessionLost: () => () => {},
       onStatus: () => () => {},
       start: async () => Promise.resolve(),
@@ -119,6 +121,7 @@ describe('startApp', () => {
     const start = vi.fn(async () => Promise.resolve());
     const connection = {
       status: 'idle',
+      on: () => () => {},
       onSessionLost: () => () => {},
       onStatus: (l: (status: ConnectionStatus) => void) => {
         listener = l;
@@ -146,6 +149,7 @@ describe('startApp', () => {
   it('opens each game from the lobby and returns to it', async () => {
     const connection = {
       invoke: vi.fn(async () => new Promise(() => {})),
+      on: () => () => {},
       onSessionLost: () => () => {},
       onStatus: () => () => {},
       start: async () => Promise.resolve(),
@@ -166,10 +170,98 @@ describe('startApp', () => {
     expect(root.querySelector('.lobby')).not.toBeNull();
   });
 
+  describe('token tools', () => {
+    function toolConnection(invoke: (method: string, ...args: unknown[]) => Promise<unknown>) {
+      const handlers = new Map<string, (...args: unknown[]) => void>();
+      const connection = {
+        invoke: vi.fn(invoke),
+        on: (method: string, handler: (...args: unknown[]) => void) => {
+          handlers.set(method, handler);
+          return () => handlers.delete(method);
+        },
+        onSessionLost: () => () => {},
+        onStatus: () => () => {},
+        start: async () => Promise.resolve(),
+        status: 'idle',
+      } as unknown as CasinoConnection;
+      return { connection, push: (method: string, ...args: unknown[]) => handlers.get(method)?.(...args) };
+    }
+
+    it('lists History and Gift under Tokens only when there is a connection', async () => {
+      const { connection } = toolConnection(async () => new Promise(() => {}));
+
+      const connected = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
+      const offline = await render({ fetchFn: serve(200, me), pathname: '/' });
+
+      expect([...connected.querySelectorAll('.tool h3')].map(e => e.textContent)).toEqual(['History', 'Gift']);
+      expect(offline.querySelector('.tool')).toBeNull();
+    });
+
+    it('opens History and Gift from the lobby and returns to it', async () => {
+      const { connection } = toolConnection(async () => Promise.resolve({ hasMore: false, rows: [] }));
+      const root = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
+
+      root.querySelector<HTMLButtonElement>('[data-tool=history] button')!.click();
+      expect(root.querySelector('.game-screen h1')?.textContent).toBe('History');
+      root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
+      expect(root.querySelector('.lobby')).not.toBeNull();
+
+      root.querySelector<HTMLButtonElement>('[data-tool=gift] button')!.click();
+      expect(root.querySelector('.game-screen h1')?.textContent).toBe('Gift tokens');
+      root.querySelector<HTMLButtonElement>('.game-bar button')!.click();
+      expect(root.querySelector('.lobby')).not.toBeNull();
+    });
+
+    it('adds a received gift to the header balance and says who sent it', async () => {
+      const { connection, push } = toolConnection(async () => new Promise(() => {}));
+      const root = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
+
+      push('BalanceChanged', { balance: 12_445, gift: { amount: 100, from: 'Grace' } });
+
+      expect(root.querySelector('[data-testid=balance]')?.textContent).toBe('12,445 tokens');
+      expect(root.querySelector('[data-testid=toast]')?.textContent).toBe('Grace gifted you 100 tokens');
+      expect(root.querySelector<HTMLElement>('[data-testid=toast]')?.hidden).toBe(false);
+    });
+
+    it('shows the pushed balance when no gift comes with it', async () => {
+      const { connection, push } = toolConnection(async () => new Promise(() => {}));
+      const root = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
+
+      push('BalanceChanged', { balance: 500, gift: null });
+
+      expect(root.querySelector('[data-testid=balance]')?.textContent).toBe('500 tokens');
+    });
+
+    it('goes back to the lobby with a notice and the new balance after a gift is sent', async () => {
+      const { connection } = toolConnection(async (method) => {
+        if (method === 'MembersSearch')
+          return Promise.resolve([{ id: '2', name: 'Bob' }]);
+        return Promise.resolve({ balance: 11_000, recipientName: 'Bob', status: 'ok' });
+      });
+      const root = await render({ connection, fetchFn: serve(200, me), pathname: '/' });
+      root.querySelector<HTMLButtonElement>('[data-tool=gift] button')!.click();
+      const recipient = root.querySelector<HTMLInputElement>('[data-testid=recipient]')!;
+      recipient.value = 'bob';
+      recipient.dispatchEvent(new Event('input'));
+      await vi.waitFor(() => expect(root.querySelector('.members button')).not.toBeNull());
+      root.querySelector<HTMLButtonElement>('.members button')!.click();
+      const amount = root.querySelector<HTMLInputElement>('[data-testid=amount]')!;
+      amount.value = '1345';
+      amount.dispatchEvent(new Event('input'));
+
+      root.querySelector<HTMLFormElement>('.gift-form')!.requestSubmit();
+
+      await vi.waitFor(() => expect(root.querySelector('.lobby')).not.toBeNull());
+      expect(root.querySelector('[data-testid=balance]')?.textContent).toBe('11,000 tokens');
+      expect(root.querySelector('[data-testid=toast]')?.textContent).toBe('You gifted 1,345 tokens to Bob.');
+    });
+  });
+
   it('sends the player to the login when the connection finds the login gone', async () => {
     let lost: () => void = () => {};
     const goToLogin = vi.fn();
     const connection = {
+      on: () => () => {},
       onSessionLost: (listener: () => void) => {
         lost = listener;
         return () => {};

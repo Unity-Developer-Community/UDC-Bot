@@ -12,6 +12,33 @@ function setup(invoke: HubCaller['invoke'] = vi.fn(async () => Promise.resolve(u
   return { api: new CasinoApi({ invoke, on, onReconnected, reportSessionLost }), invoke, on, onReconnected, reportSessionLost, stop };
 }
 
+describe('casino API token calls', () => {
+  it('calls the gift, history and search methods of the hub with their arguments', async () => {
+    const { api, invoke } = setup();
+
+    await api.membersSearch('bob');
+    await api.giftTokens('987654321098765432', 25);
+    await api.history(null);
+    await api.history(40);
+
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ['MembersSearch', 'bob'],
+      ['GiftTokens', '987654321098765432', 25],
+      ['History', null],
+      ['History', 40],
+    ]);
+  });
+
+  it('listens to the balance push under its hub name', () => {
+    const { api, on } = setup();
+    const handler = vi.fn();
+
+    api.onBalanceChanged(handler);
+
+    expect(on).toHaveBeenCalledWith('BalanceChanged', handler);
+  });
+});
+
 describe('casino API poker calls', () => {
   it('calls the table methods of the hub with their arguments', async () => {
     const { api, invoke } = setup();
