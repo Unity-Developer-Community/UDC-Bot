@@ -7,7 +7,7 @@ Discord bot for the Unity Developer Community server: C# 12 on .NET 8, [Discord.
 ```bash
 dotnet restore
 dotnet build
-dotnet test                          # xUnit, DiscordBot.Tests/ (the casino database tests start PostgreSQL in Docker) and CasinoWeb.Tests/ (needs the ASP.NET Core 8 runtime)
+dotnet test                          # xUnit, DiscordBot.Tests/ and CasinoWeb.Tests/ (the casino database tests of both start PostgreSQL in Docker; CasinoWeb.Tests also needs the ASP.NET Core 8 runtime)
 docker compose up db adminer        # local PostgreSQL 16 on :5432, Adminer on :8080
 cd DiscordBot && dotnet run          # run the bot (needs Settings/Settings.json, see below)
 cd CasinoWeb && dotnet run           # run the web casino on :5081 (setup in CasinoWeb/README.md)
@@ -47,7 +47,7 @@ Domains used under `Modules/` and `Services/`: `Profiles`, `Server`, `Fun` (with
 - **Every service is a singleton** registered in `Program.ConfigureServices()`. A new service is not available until it is added there, and singletons are created lazily: a service that only reacts to events or runs a loop must also be resolved in the `Ready` handler in `Program.cs`, or it never starts.
 - **Slash commands are registered per guild** (`GuildId` from settings) at startup, not globally.
 - **Database access** goes through the Insight.Database repository interfaces in `Extensions/` (`UserDBRepository.cs`, `CasinoRepository.cs`, …; parameterized SQL in `[Sql]` attributes), exposed by `DatabaseService`.
-- **Schema:** `DatabaseService` creates missing tables at startup; there is no migration framework, so a change to an existing table needs its own upgrade path for the production data. Identifiers stay unquoted and mapped properties signed (`docs/decisions.md` D2).
+- **Schema:** `DatabaseService` creates missing tables at startup; there is no migration framework, so a change to an existing table needs its own upgrade path for the production data. Identifiers stay unquoted and mapped properties signed (`docs/decisions.md` D2). The one exception is the web casino, which creates its own `casino_web_*` tables at start (D9); the bot owns every other table.
 - **A text-command module that should appear in `!help`** carries `[Group("UserModule"), Alias("")]`: `ServerModule` builds the help from that group.
 - **Settings** are validated at startup (`Validate()` on the deserialized classes): a new required setting gets a validation rule and an entry in `Settings.example.json`.
 - **Long-running work from event handlers** uses `SafeFireAndForget()` (`Extensions/TaskExtensions.cs`), which logs exceptions, never a bare `Task.Run` or `async void` without try/catch.

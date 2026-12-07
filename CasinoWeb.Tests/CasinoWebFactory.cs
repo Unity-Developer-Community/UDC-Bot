@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Web;
 using AspNet.Security.OAuth.Discord;
 using CasinoWeb.Auth;
+using CasinoWeb.Data;
 using CasinoWeb.Games;
 using CasinoWeb.Games.Poker;
 using CasinoWeb.Hubs;
@@ -39,6 +40,7 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
     public string WebRootPath { get; }
     public FakeDiscordHandler Discord { get; } = new();
     public FakeCasinoDatabase Database { get; } = new();
+    public FakeWebCasinoStore Store { get; }
     public FakeSlotsLedger SlotsLedger { get; } = new();
     public ScriptedSlotRandom SlotRandom { get; } = new();
     public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
@@ -89,6 +91,8 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
             services.AddSingleton(BotSettings);
             services.RemoveAll<ICasinoDatabase>();
             services.AddSingleton<ICasinoDatabase>(Database);
+            services.RemoveAll<IWebCasinoStore>();
+            services.AddSingleton<IWebCasinoStore>(Store);
             // The slots rules and settlement run for real; only the balance, the dice and the clock are the test's.
             services.RemoveAll<SlotsService>();
             services.AddSingleton(sp => new SlotsService(SlotsLedger, SlotRandom, null, sp.GetRequiredService<ILoggingService>(), Clock));
@@ -131,6 +135,7 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
     /// <param name="withClient">Whether the web root holds a built client; false is a checkout that never ran <c>npm run build</c>.</param>
     public CasinoWebFactory(bool withClient = true)
     {
+        Store = new FakeWebCasinoStore(Database.Repo);
         WebRootPath = Directory.CreateTempSubdirectory().FullName;
         if (withClient)
             File.WriteAllText(Path.Combine(WebRootPath, "index.html"), ClientHtml);

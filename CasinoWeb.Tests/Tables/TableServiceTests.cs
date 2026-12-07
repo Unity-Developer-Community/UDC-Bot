@@ -1,4 +1,5 @@
 using CasinoWeb.Configuration;
+using CasinoWeb.Data;
 using CasinoWeb.Games.Poker;
 using CasinoWeb.Tables;
 using CasinoWeb.Tests.Poker;
@@ -28,14 +29,17 @@ public sealed class TableServiceTests
     private readonly CasinoHostOptions _host = new();
     private readonly Queue<List<Card>> _decks = new();
     private readonly RecordingNotifier _notifier = new();
+    private readonly FakeWebCasinoStore _store;
+    private bool _refuseActs;
     private readonly TableService _tables;
 
     public TableServiceTests()
     {
-        var ledger = new TableLedger(new CasinoService(_database, _logging, _settings), _logging);
+        _store = new FakeWebCasinoStore(_database.Repo);
+        var ledger = new TableLedger(new CasinoService(_database, _logging, _settings), _store, _logging);
         _tables = new TableService(
             ledger, _settings, Options.Create(_host), _clock, _logging, new PresenceTracker(), _notifier,
-            stakes => new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()));
+            stakes => new ActRefusingGame(new PokerTableGame(stakes, () => _decks.Count > 0 ? _decks.Dequeue() : HoldemDeck.Shuffled()), () => _refuseActs));
     }
 
     private long BalanceOf(ulong user) => _database.Repo.Users[user.ToString()].Tokens;
@@ -609,6 +613,108 @@ public sealed class TableServiceTests
 
     #endregion
 
+    #region Bets in play (AC1)
+
+    [Fact]
+    public async Task Each_blind_is_recorded_as_a_bet_in_play_of_the_hand()
+    {
+        await StartHeadsUpHandAsync();
+
+        Assert.Equal(
+            [new Stake("poker:1:1", "1", 5), new Stake("poker:1:1", "2", 10)],
+            _store.Stakes.OrderBy(s => s.UserId));
+    }
+
+    [Fact]
+    public async Task A_call_adds_to_the_bet_in_play_of_the_hand()
+    {
+        await StartHeadsUpHandAsync();
+
+        await _tables.ActAsync(Ann, "call");
+
+        Assert.Equal(10, _store.Stakes.Single(s => s.UserId == "1").Amount);
+    }
+
+    [Fact]
+    public async Task A_finished_hand_leaves_no_bet_in_play()
+    {
+        await StartHeadsUpHandAsync();
+
+        await _tables.ActAsync(Ann, "fold");
+
+        Assert.Empty(_store.Stakes);
+        Assert.Equal(2, GameTransactions.Count);
+    }
+
+    [Fact]
+    public async Task A_stop_gives_back_and_deletes_every_bet_in_play()
+    {
+        await StartHeadsUpHandAsync();
+
+        await _tables.ReleaseAllAsync();
+
+        Assert.Empty(_store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_settlement_that_fails_keeps_the_bets_in_play_so_the_next_start_gives_them_back()
+    {
+        await StartHeadsUpHandAsync();
+        _database.Repo.FailAdjust = true;
+
+        await _tables.ActAsync(Ann, "fold");
+
+        Assert.Equal(2, _store.Stakes.Count);
+        Assert.Empty(GameTransactions);
+        Assert.Contains(_logging.Lines, l => l.Severity == DiscordBot.Services.Logging.ExtendedLogSeverity.Error && l.Message.Contains("could not settle"));
+    }
+
+    [Fact]
+    public async Task A_bet_left_in_play_by_an_earlier_hand_with_the_same_key_is_given_back_not_lost_with_this_settlement()
+    {
+        await StartHeadsUpHandAsync();
+        _store.Hold("1", "poker:1:1", 7); // what a failed give-back of an earlier table 1, hand 1 left
+
+        await _tables.ActAsync(Ann, "fold");
+
+        // Ann staked 5 and lost them; the 7 left in play come back.
+        Assert.Equal(Start - 5 + 7, BalanceOf(Ann));
+        Assert.Empty(_store.Stakes);
+        Assert.Equal(-5, GameTransactions.Single(t => t.UserID == "1").Amount);
+        Assert.Contains(_logging.Lines, l => l.Message.Contains("gave back 7 tokens left in play from an earlier game to user 1, table 1, hand 1"));
+    }
+
+    [Fact]
+    public async Task An_action_the_rules_refuse_after_pricing_gives_back_only_its_own_tokens()
+    {
+        await StartHeadsUpHandAsync();
+        _refuseActs = true;
+
+        var result = await _tables.ActAsync(Ann, "call");
+
+        Assert.Equal(TableStatus.Failed, result.Status);
+        Assert.Equal(Start - 5, BalanceOf(Ann));
+        Assert.Equal(5, _store.Stakes.Single(s => s.UserId == "1").Amount); // the small blind stays in play
+        Assert.Contains(_logging.Lines, l => l.Message.Contains("gave back 5 tokens to user 1, table 1, hand 1"));
+    }
+
+    [Fact]
+    public async Task A_bet_that_is_already_gone_is_not_paid_a_second_time()
+    {
+        await StartHeadsUpHandAsync();
+        // The start-up recovery of a restart gave Ann's bet back while the table was still holding the hand.
+        Assert.Equal(5, await _store.GiveBackAsync("1", "poker:1:1"));
+
+        await _tables.ActAsync(Ann, "fold");
+
+        Assert.Equal(Start, BalanceOf(Ann));
+        Assert.Equal(Start + 5, BalanceOf(Bob));
+        Assert.Equal("2", Assert.Single(GameTransactions).UserID);
+        Assert.Contains(_logging.Lines, l => l.Message.Contains("no bet in play to settle table 1, hand 1 of user 1"));
+    }
+
+    #endregion
+
     #region Stopping (AC11)
 
     [Fact]
@@ -768,6 +874,27 @@ public sealed class TableServiceTests
     }
 
     #endregion
+
+    /// <summary>The poker game, except that it can be told to refuse an action it priced: the path where the table gives its tokens back.</summary>
+    private sealed class ActRefusingGame(ITableGame inner, Func<bool> refuse) : ITableGame
+    {
+        public string Name => inner.Name;
+        public int MaxSeats => inner.MaxSeats;
+        public long MinBalance => inner.MinBalance;
+        public long MaxStake => inner.MaxStake;
+        public bool IsRunning => inner.IsRunning;
+        public int? SeatToAct => inner.SeatToAct;
+        public IReadOnlyDictionary<int, long>? Winnings => inner.Winnings;
+        public IReadOnlyDictionary<int, long> Deal(IReadOnlyList<DealtSeat> seats) => inner.Deal(seats);
+        public void Cancel() => inner.Cancel();
+        public ActionQuote Price(int seat, TableAction action) => inner.Price(seat, action);
+        public bool Act(int seat, TableAction action) => !refuse() && inner.Act(seat, action);
+        public TableAction TimeoutAction(int seat) => inner.TimeoutAction(seat);
+        public TableAction AiAction(int seat) => inner.AiAction(seat);
+        public bool Forfeit(int seat) => inner.Forfeit(seat);
+        public void LimitStake(int seat, long tokensLeft) => inner.LimitStake(seat, tokensLeft);
+        public HandView? View(int? viewerSeat) => inner.View(viewerSeat);
+    }
 
     private sealed class RecordingNotifier : ITableNotifier
     {

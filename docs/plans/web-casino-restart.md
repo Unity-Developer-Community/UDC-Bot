@@ -1,6 +1,6 @@
 # #418 Web casino: restart safely, losing no game in progress
 
-Status: awaiting approval.
+Status: approved (the two new tables included); #418.1 committed; #418.2 next.
 
 ## Goal
 
@@ -63,13 +63,21 @@ The web casino can restart at any moment, for a deploy or after a crash, and pla
 
 ### #418.1 Bets in play in the database
 
-- [ ] Table bootstrap (both tables), `IWebCasinoStore` with its fake, `TableLedger`, `WebBlackjackService` and the web `ISlotsLedger` through it (AC1). Graceful stop still gives back and closes, as today.
-- [ ] At start, every bet in play is given back and logged, and every saved game deleted (none is restored yet) (AC2).
-- [ ] Testcontainers store tests; unit test of the start-up give-back.
-- [ ] `docs/casino.md` (A stop or crash), `CasinoWeb/README.md` and `docs/deployment.md` (a crash no longer needs an admin credit), `AGENTS.md` (the casino's own tables), D9.
+- [x] Table bootstrap (both tables), `IWebCasinoStore` with its fake, `TableLedger`, `WebBlackjackService` and the web `ISlotsLedger` through it (AC1). Graceful stop still gives back and closes, as today.
+- [x] At start, every bet in play is given back and logged, and every saved game deleted (none is restored yet) (AC2).
+- [x] Testcontainers store tests; unit test of the start-up give-back.
+- [x] `docs/casino.md` (A stop or crash), `CasinoWeb/README.md` and `docs/deployment.md` (a crash no longer needs an admin credit), `AGENTS.md` (the casino's own tables), D9.
 
 Visible after: nothing in play; after a crash, the tokens of interrupted games come back by themselves at the next start.
 Needs you: nothing.
+
+Decided during the run: each money move is a Npgsql transaction that calls `ICasinoRepo`'s own statements (`TryDebitTokens`, `AdjustTokens`, `InsertTransaction`) through Insight's `OpenWithTransactionAsync` + `As<ICasinoRepo>()`, with the stake row locked before the balance row, instead of one data-modifying CTE per move. Why: it reuses the bot's SQL with no copy, as the plan prefers, and each balance change stays a single relative statement (D4). Alternative: a CTE debit with its own `UPDATE ... RETURNING`. To change: rewrite `PostgresWebCasinoStore.TryDebitAsync`; the interface and the tests stay.
+Decided during the run: `TokenTransaction.Create` (bot `Domain/Casino/CasinoUser.cs`) builds the history row, and `CasinoService.RecordTransaction` calls it, so the casino's settle writes the row through the same constructor with no behavior change for the bot. Alternative: a second copy of the five fields in the store. To change: inline it back.
+Decided during the run: a free slots respin win is paid by `IWebCasinoStore.CreditAsync` (credit and `Game` row, no bet in play), since the respin has no stake; `WebSlotsLedger.Settle` picks it from `SlotsService.RespinDetail`, a public constant the bot's `SlotsService` also uses (no behavior change). A settle whose bet is gone throws `InvalidOperationException`, so `SlotsService` runs its normal failure path (give back, which also pays nothing). Alternative: a `respin` flag on `ISlotsLedger` (bot code). To change: add the flag when #418.4 reworks the slots seam.
+Decided during the run: a give-back never returns more than the bet holds (a request above it returns the bet), and `TableLedger` / `WebBlackjackService` take the table and hand numbers (not a preformatted `where` text) so the ledger builds the key; log lines keep their text. A failed settlement keeps the bet in play, so the next start gives the bet back (the winnings above it are logged as owed, as before), except a failed winning slots spin: `WebSlotsLedger` takes its bet out of play with `IWebCasinoStore.DiscardAsync` (no payment), because `SlotsService` logs that the bet was already taken and the payout is owed; if the discard also fails the log says to credit only payout minus bet. Alternative: leave the bet and word the slots log differently (bot code).
+Decided during the run: a bet left in play (a failed settlement or give-back, a start-up give-back that failed) can meet a later game with the same key (`slots:<user>`, a table id reused after a restart, a retried hand number). `IWebCasinoStore.SettleAsync` therefore takes `staked`, what the game itself took, and gives back any surplus in the bet row in the same transaction, with no history row (as a give-back writes none), returning it as `Settlement.LeftInPlay` for the caller to log. Alternative: key the bet with a unique id per game. To change: key by id when #418.2 hand-keys the stakes.
+Decided during the run: `PostgresWebCasinoStore` keeps inline SQL for the casino's own two tables and reuses `ICasinoRepo` bound to the transaction for balances and history (noted in D9). Alternative: an `IWebCasinoRepo` Insight interface. To change: move the statements into one and bind it with `As<>()` on the same transaction.
+Decided during the run: the start-up step is the hosted service `StartupRecovery` (`CasinoWeb/Data/`), registered first in `AddCasinoHub`. #418.3 adds the restore to it or replaces it with `GameRestorer`. A bet that cannot be given back at start is logged as an error and left in play for the next start; only an unreadable database stops the start.
 
 ### #418.2 Poker saves
 

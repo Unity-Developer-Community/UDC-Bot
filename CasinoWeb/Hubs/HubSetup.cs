@@ -1,5 +1,6 @@
 using CasinoWeb.Auth;
 using CasinoWeb.Configuration;
+using CasinoWeb.Data;
 using CasinoWeb.Games;
 using CasinoWeb.Tables;
 using DiscordBot.Domain;
@@ -18,13 +19,19 @@ public static class HubSetup
 
     public static IServiceCollection AddCasinoHub(this IServiceCollection services)
     {
+        // First, so the tables exist and the bets a previous run left are given back before any request or sweeper runs.
+        services.AddHostedService<StartupRecovery>();
         services.AddSingleton<ActionRateLimiter>();
+        // The bot's ledger keeps the jackpot; the web one records each bet in play through the store. The bot itself keeps CasinoSlotsLedger.
+        services.AddSingleton<CasinoSlotsLedger>();
+        services.AddSingleton<WebSlotsLedger>();
         // No renderer: the browser animates the reels, so a spin returns no GIF.
         services.AddSingleton(sp => new SlotsService(
-            sp.GetRequiredService<CasinoService>(),
-            sp.GetRequiredService<ICasinoDatabase>(),
+            sp.GetRequiredService<WebSlotsLedger>(),
+            new SecureSlotRandom(),
             renderer: null,
-            sp.GetRequiredService<ILoggingService>()));
+            sp.GetRequiredService<ILoggingService>(),
+            TimeProvider.System));
         // A fresh shuffled game per hand; the tests replace it to deal fixed cards.
         services.AddSingleton<Func<Blackjack>>(_ => () => new Blackjack());
         services.AddSingleton<WebBlackjackService>();

@@ -129,9 +129,19 @@ public sealed class FakeCasinoRepo : ICasinoRepo
     public Task<IList<TokenTransaction>> GetRecentTransactions(int limit) => throw new NotSupportedException();
     public Task ClearAllTransactions() => throw new NotSupportedException();
     public Task<IList<TokenTransaction>> GetTransactionsOfType(string transactionType) => throw new NotSupportedException();
-    public Task<CasinoJackpot?> GetJackpot() => throw new NotSupportedException();
-    public Task<long> AddJackpotContribution(long contributionHundredths, DateTime updatedAt) => throw new NotSupportedException();
-    public Task<long> ClaimJackpotShare(int bet, long floorHundredths, DateTime updatedAt) => throw new NotSupportedException();
+    /// <summary>The jackpot in hundredths of a token, kept like the SQL statements keep it.</summary>
+    public long Pot { get; set; } = SlotSettlementMath.JackpotFloorHundredths;
+
+    public Task<CasinoJackpot?> GetJackpot() => Task.FromResult<CasinoJackpot?>(new CasinoJackpot { Id = 1, Amount = Pot });
+    public Task<long> AddJackpotContribution(long contributionHundredths, DateTime updatedAt) => Task.FromResult(Pot += contributionHundredths);
+
+    public Task<long> ClaimJackpotShare(int bet, long floorHundredths, DateTime updatedAt)
+    {
+        var share = SlotSettlementMath.JackpotShare(Pot, bet);
+        Pot = SlotSettlementMath.PotAfterClaim(Pot, share);
+        return Task.FromResult(share);
+    }
+
     public Task<long> TestCasinoConnection() => throw new NotSupportedException();
 }
 

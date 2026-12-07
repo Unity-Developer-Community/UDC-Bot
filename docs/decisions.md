@@ -1,6 +1,6 @@
 # Decisions
 
-Next ID: D9
+Next ID: D10
 
 ## D1 Karma resets run in the bot, not in the database
 
@@ -65,3 +65,11 @@ Rejected: a Prepare/Start interface on every service; moving to `Microsoft.Exten
 Why: the bot keeps about 35 MB of live objects, but after a spike the GC kept the memory committed. In a container with the production limits (768 MiB, half a CPU), the doc-index download spike left the bot at 532 MiB; with these settings it went back to 366 MiB, because the GC compacts and gives memory back when the heap is fragmented. With that download fixed, they still save about 15 MiB and cap what image renders and later downloads leave behind. At the bot's load, the extra pause time doesn't matter.
 
 Rejected: Server GC (more memory, and the pod has half a CPU); `MALLOC_ARENA_MAX` (its gain could not be told apart from GC timing); `InvariantGlobalization` (at most 8 MB, and it changes culture-sensitive behaviour).
+
+## D9 The web casino keeps its game state and bets in play in its own tables
+
+The web casino creates `casino_web_stakes` (the bets in play: `Game`, `UserId`, `Amount`, primary key `(Game, UserId)`, the game keyed `poker:<table>:<hand>`, `blackjack:<handId>` or `slots:<user>`) and `casino_web_games` (the saved games) at start with `CREATE TABLE IF NOT EXISTS`, since the bot never reads them. `IWebCasinoStore` moves every token of a web game: taking tokens writes the bet in play in the same database transaction as the balance change, and paying or giving back deletes it in the transaction that moves the tokens, paying nothing when it is already gone. At start the casino gives back every bet no restored game holds.
+
+Why: the casino must restart at any moment without losing a game or a token. Only the database outlives the process, and the bet in play is the money record a restore checks the saved game against. A debit that also writes a second table does not break D4: the balance still changes through the repository's single relative statement (`TryDebitTokens`, `AdjustTokens`), only now inside a transaction that also holds the stake row. Every move locks the stake row before the balance row, so two moves never wait on each other in a circle. The store keeps inline SQL for the casino's own two tables and reuses `ICasinoRepo` (an Insight interface with `[Sql]` attributes) for balances and history rows, since the repository is bound to the transaction and the casino tables are not the bot's schema to put in its repository interfaces.
+
+Rejected: draining before a stop (tables still close, the casino is unreachable for the whole drain, and a crash is not helped); warning players (softens the loss, does not prevent it); waiting for a quiet moment (a table with players seated all evening is never quiet, and it adds a gate to the deploy pipeline); redeploying less often (no help on a crash, and a path filter guessing which bot files matter would one day run stale code); adding the tables to the bot's `DatabaseService` (the bot would own a schema only the casino reads).

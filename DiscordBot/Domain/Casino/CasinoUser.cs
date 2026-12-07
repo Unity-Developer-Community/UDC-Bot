@@ -54,6 +54,16 @@ public class TokenTransaction
     }
 
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>A history row stamped now: the one shape every writer of the history uses.</summary>
+    public static TokenTransaction Create(string userId, long amount, TransactionKind kind, Dictionary<string, string>? details = null) => new()
+    {
+        UserID = userId,
+        Amount = amount,
+        Kind = kind,
+        CreatedAt = DateTime.UtcNow,
+        Details = details
+    };
 }
 
 public enum TransactionKind

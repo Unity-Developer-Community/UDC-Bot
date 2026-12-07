@@ -163,16 +163,7 @@ public class CasinoService
     private async Task RecordTransaction(string userId, long amount, TransactionKind type, Dictionary<string, string>? details = null)
     {
         var casinoQuery = _databaseService.CasinoQuery ?? throw new InvalidOperationException("Casino database is not available");
-        var transaction = new TokenTransaction
-        {
-            UserID = userId,
-            Amount = amount,
-            Kind = type,
-            CreatedAt = DateTime.UtcNow,
-            Details = details
-        };
-
-        await casinoQuery.InsertTransaction(transaction);
+        await casinoQuery.InsertTransaction(TokenTransaction.Create(userId, amount, type, details));
     }
 
     #endregion

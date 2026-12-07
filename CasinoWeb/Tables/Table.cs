@@ -190,7 +190,7 @@ public sealed class Table(
         var hand = _hand!;
         if (quote.Cost > 0)
         {
-            switch (await ledger.TryTakeAsync(userId, quote.Cost, Where(hand.Number)))
+            switch (await ledger.TryTakeAsync(userId, quote.Cost, id, hand.Number))
             {
                 case TakeResult.Insufficient:
                     return await LowerStakeAsync(seat);
@@ -204,7 +204,7 @@ public sealed class Table(
             // The rules allowed it a moment ago: the tokens are given back so nothing is lost to a bug.
             if (quote.Cost > 0)
             {
-                await ledger.GiveBackAsync(userId, quote.Cost, Where(hand.Number));
+                await ledger.GiveBackAsync(userId, quote.Cost, id, hand.Number);
             }
 
             await logging.LogChannelAndFile($"{Log}: ERROR {Where(hand.Number)}: the rules refused {action.Kind} for user {userId} after pricing it", ExtendedLogSeverity.Error);
@@ -348,7 +348,6 @@ public sealed class Table(
         }
 
         var number = _handNumber + 1;
-        var where = Where(number);
         while (candidates.Count >= 2)
         {
             var debits = game.Deal([.. candidates.Select(c => new DealtSeat(c.Seat.Number, c.Stake))]);
@@ -362,7 +361,7 @@ public sealed class Table(
                     continue;
                 }
 
-                if (await ledger.TryTakeAsync(seat.UserId!.Value, amount, where) != TakeResult.Taken)
+                if (await ledger.TryTakeAsync(seat.UserId!.Value, amount, id, number) != TakeResult.Taken)
                 {
                     failed = seat;
                     break;
@@ -377,7 +376,7 @@ public sealed class Table(
                 game.Cancel();
                 foreach (var (userId, _, amount) in taken)
                 {
-                    await ledger.GiveBackAsync(userId, amount, where);
+                    await ledger.GiveBackAsync(userId, amount, id, number);
                 }
 
                 candidates.RemoveAll(c => c.Seat == failed);
@@ -458,7 +457,7 @@ public sealed class Table(
         {
             if (participant.UserId is { } userId && participant.Reserved > 0)
             {
-                await ledger.SettleAsync(userId, winnings?.GetValueOrDefault(participant.Seat) ?? 0, participant.Reserved, game.Name, Where(hand.Number));
+                await ledger.SettleAsync(userId, winnings?.GetValueOrDefault(participant.Seat) ?? 0, participant.Reserved, game.Name, id, hand.Number);
             }
         }
 
@@ -487,7 +486,7 @@ public sealed class Table(
             {
                 if (participant.UserId is { } userId && participant.Reserved > 0)
                 {
-                    await ledger.GiveBackAsync(userId, participant.Reserved, Where(hand.Number));
+                    await ledger.GiveBackAsync(userId, participant.Reserved, id, hand.Number);
                 }
             }
         }

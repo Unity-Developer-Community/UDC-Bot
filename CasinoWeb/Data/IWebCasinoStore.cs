@@ -1,0 +1,73 @@
+namespace CasinoWeb.Data;
+
+/// <summary>Tokens the casino holds for one player's game: taken from the balance, not yet paid out or given back.</summary>
+/// <param name="Game">The game's key, see <see cref="StakeKeys"/>.</param>
+public sealed record Stake(string Game, string UserId, long Amount);
+
+/// <summary>The keys of the bets in play. Each names one game of one player, so a money step can be replayed without paying twice.</summary>
+public static class StakeKeys
+{
+    public static string Poker(int tableId, int handNumber) => $"poker:{tableId}:{handNumber}";
+
+    public static string Blackjack(Guid handId) => $"blackjack:{handId}";
+
+    public static string Slots(string userId) => $"slots:{userId}";
+}
+
+/// <summary>
+/// The web casino's own money record: every token the casino takes from a balance for a game is also written as a bet in
+/// play (<c>casino_web_stakes</c>), in the same database transaction as the balance change. Paying a game out or giving it
+/// back deletes its bet in the same transaction and pays nothing when the bet is already gone, so a replayed step never
+/// pays twice, and whatever a crash leaves held is found and given back at the next start.
+/// </summary>
+public interface IWebCasinoStore
+{
+    /// <summary>Creates the casino's own tables when they are missing. The bot owns every other table.</summary>
+    Task EnsureTablesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes <paramref name="amount"/> from the balance when it covers it and adds it to the game's bet in play. A refused debit
+    /// leaves no record. The player's balance row must exist.
+    /// </summary>
+    /// <returns><c>false</c> when the balance is too low.</returns>
+    Task<bool> TryDebitAsync(string userId, string game, long amount);
+
+    /// <summary>
+    /// Pays out a game: adds <paramref name="credited"/> to the balance, records one <c>Game</c> transaction of
+    /// <paramref name="recordedAmount"/> (what <c>CasinoService.UpdateUserTokens</c> records) and deletes the bet in play.
+    /// A bet in play above <paramref name="staked"/>, what the game itself took, was left by an earlier game with the same key
+    /// (a give-back or settlement that failed): the surplus is given back to the balance in the same transaction, with no
+    /// history row, so it is never lost with this game's bet.
+    /// </summary>
+    /// <returns>The new balance and the surplus given back; <c>null</c> when the bet in play is gone, and nothing is paid then.</returns>
+    Task<Settlement?> SettleAsync(string userId, string game, long staked, long credited, long recordedAmount, Dictionary<string, string> details);
+
+    /// <summary>A payout that has no bet in play (a free respin): the credit and its <c>Game</c> transaction, in one transaction.</summary>
+    /// <returns>The new balance.</returns>
+    Task<long> CreditAsync(string userId, long credited, long recordedAmount, Dictionary<string, string> details);
+
+    /// <summary>
+    /// Gives tokens back to the balance without a history row and lowers the bet in play by that much, deleting it when it reaches 0.
+    /// Never gives back more than the bet holds.
+    /// </summary>
+    /// <param name="amount">What to give back; <c>null</c> gives back the whole bet.</param>
+    /// <returns>The tokens given back: 0 when the bet in play is gone.</returns>
+    Task<long> GiveBackAsync(string userId, string game, long? amount = null);
+
+    /// <summary>
+    /// Lowers the bet in play by <paramref name="amount"/> without paying anything, deleting it when it reaches 0: the tokens are
+    /// spent, as when a game is lost and its payout is owed separately. Never lowers it below 0.
+    /// </summary>
+    /// <returns>The tokens discarded: 0 when the bet in play is gone.</returns>
+    Task<long> DiscardAsync(string userId, string game, long amount);
+
+    Task<IReadOnlyList<Stake>> GetStakesAsync();
+
+    /// <summary>Deletes every saved game.</summary>
+    Task DeleteAllGamesAsync();
+}
+
+/// <summary>What a settlement paid.</summary>
+/// <param name="Balance">The balance after it.</param>
+/// <param name="LeftInPlay">Tokens given back that an earlier game with the same key had left in play, 0 normally.</param>
+public sealed record Settlement(long Balance, long LeftInPlay);

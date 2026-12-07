@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CasinoWeb.Data;
 using DiscordBot.Domain;
 using DiscordBot.Services.Logging;
 using DiscordBot.Services.Fun.Casino;
@@ -47,10 +48,11 @@ public sealed record BlackjackPlay(BlackjackStatus Status, BlackjackHandView? Ha
 /// Solo blackjack against the dealer for the web casino, one open hand per player. The Discord rules run unchanged
 /// (<see cref="Blackjack"/> in a <see cref="GameSession{TGame}"/>); what this adds is money safety: every bet is reserved
 /// from the balance before it is played, so a hand can never be lost to a balance spent elsewhere, and a reserved bet is
-/// always either settled or given back. Each reservation, settlement and release is logged with the user, the hand and
-/// the amount, so a crash that skips both leaves an audit trail for <c>/admin casino tokens-add</c>.
+/// always either settled or given back. Each bet is also recorded as the hand's bet in play (<see cref="IWebCasinoStore"/>),
+/// in the same database transaction as the balance change, so a crash that skips both leaves a bet the next start gives
+/// back. Each reservation, settlement and release is logged with the user, the hand and the amount.
 /// </summary>
-public sealed class WebBlackjackService(CasinoService casino, BotSettings settings, ILoggingService logging, TimeProvider time, Func<Blackjack> newGame)
+public sealed class WebBlackjackService(CasinoService casino, IWebCasinoStore store, BotSettings settings, ILoggingService logging, TimeProvider time, Func<Blackjack> newGame)
 {
     public const long MinBet = 1;
     private const string Log = "WebBlackjack";
@@ -92,7 +94,7 @@ public sealed class WebBlackjackService(CasinoService casino, BotSettings settin
             var handId = Guid.NewGuid();
             try
             {
-                if (!await casino.TryReserveTokens(id, bet))
+                if (!await TryDebitAsync(id, handId, bet))
                     return new BlackjackPlay(BlackjackStatus.InsufficientTokens);
             }
             catch (Exception ex)
@@ -154,7 +156,7 @@ public sealed class WebBlackjackService(CasinoService casino, BotSettings settin
                 {
                     // The second bet is taken before the card is drawn, so a double down the balance cannot cover never happens.
                     extra = hand.Player.Bet;
-                    if (!await casino.TryReserveTokens(id, extra))
+                    if (!await TryDebitAsync(id, hand.Id, extra))
                     {
                         var balance = (await casino.GetOrCreateCasinoUser(id)).Tokens;
                         return new BlackjackPlay(BlackjackStatus.InsufficientTokens, View(hand, balance), balance);
@@ -258,23 +260,41 @@ public sealed class WebBlackjackService(CasinoService casino, BotSettings settin
         // The hand ends here whatever the settlement does: retrying it could pay twice.
         seat.Hand = null;
 
-        long balance;
+        Settlement? settlement;
         try
         {
-            balance = await casino.UpdateUserTokens(userId.ToString(), credited, TransactionKind.Game,
-                new Dictionary<string, string> { ["game"] = hand.Game.Name }, recordedAmount: net);
+            settlement = await store.SettleAsync(userId.ToString(), StakeKeys.Blackjack(hand.Id), hand.Reserved, credited, net,
+                new Dictionary<string, string> { ["game"] = hand.Game.Name });
         }
         catch (Exception ex)
         {
             await logging.LogChannelAndFile(
                 $"{Log}: could not settle hand {hand.Id} of user {userId} ({reason}): owed {credited} tokens (bet {hand.Reserved}, result {net}), already taken from the balance. " +
-                $"The update may have been partly applied: check the balance, then fix it with /admin casino tokens-add if needed. {ex.Message}",
+                $"The bet stays in play and is given back at the next start; check the balance, then credit the winnings above it with /admin casino tokens-add if needed. {ex.Message}",
                 ExtendedLogSeverity.Error);
             return new BlackjackPlay(BlackjackStatus.Failed);
         }
 
+        if (settlement is null)
+        {
+            await logging.LogChannelAndFile(
+                $"{Log}: no bet in play to settle hand {hand.Id} of user {userId} ({reason}): nothing paid (bet {hand.Reserved}, credited {credited}, result {net})",
+                ExtendedLogSeverity.Warning);
+            return new BlackjackPlay(BlackjackStatus.Failed);
+        }
+
+        if (settlement.LeftInPlay > 0)
+            await logging.LogChannelAndFile($"{Log}: gave back {settlement.LeftInPlay} tokens left in play from an earlier game to user {userId}, hand {hand.Id}");
+
         await logging.LogChannelAndFile($"{Log}: settled hand {hand.Id} of user {userId} ({reason}): bet {hand.Reserved}, credited {credited}, result {net}");
-        return new BlackjackPlay(BlackjackStatus.Ok, View(hand, balance, credited, net), balance);
+        return new BlackjackPlay(BlackjackStatus.Ok, View(hand, settlement.Balance, credited, net), settlement.Balance);
+    }
+
+    /// <summary>Takes the bet from the balance and records it as the hand's bet in play, in one transaction.</summary>
+    private async Task<bool> TryDebitAsync(string userId, Guid handId, long amount)
+    {
+        await casino.GetOrCreateCasinoUser(userId);
+        return await store.TryDebitAsync(userId, StakeKeys.Blackjack(handId), amount);
     }
 
     // Best effort: the hand is already gone, so a failure is logged with the amount instead of thrown.
@@ -282,13 +302,19 @@ public sealed class WebBlackjackService(CasinoService casino, BotSettings settin
     {
         try
         {
-            await casino.ReleaseTokens(userId.ToString(), amount);
-            await logging.LogChannelAndFile($"{Log}: gave back {amount} tokens to user {userId}, hand {handId}");
+            var given = await store.GiveBackAsync(userId.ToString(), StakeKeys.Blackjack(handId), amount);
+            if (given == 0)
+            {
+                await logging.LogChannelAndFile($"{Log}: no bet in play to give back {amount} tokens to user {userId}, hand {handId}", ExtendedLogSeverity.Warning);
+                return;
+            }
+
+            await logging.LogChannelAndFile($"{Log}: gave back {given} tokens to user {userId}, hand {handId}");
         }
         catch (Exception ex)
         {
             await logging.LogChannelAndFile(
-                $"{Log}: could not give back {amount} tokens to user {userId}, hand {handId}: {ex.Message}. Credit them with /admin casino tokens-add.",
+                $"{Log}: could not give back {amount} tokens to user {userId}, hand {handId}: {ex.Message}. The bet stays in play and is given back at the next start.",
                 ExtendedLogSeverity.Error);
         }
     }

@@ -37,6 +37,7 @@ builder.Services.AddOptions<DiscordOAuthOptions>()
 
 builder.Services.AddSingleton(sp => BotSettingsLoader.Load(sp.GetRequiredService<IOptions<CasinoHostOptions>>().Value.BotSettingsPath));
 builder.Services.AddSingleton<ICasinoDatabase>(sp => new PostgresCasinoDatabase(sp.GetRequiredService<BotSettings>().DbConnectionString));
+builder.Services.AddSingleton<IWebCasinoStore>(sp => new PostgresWebCasinoStore(sp.GetRequiredService<BotSettings>().DbConnectionString));
 builder.Services.AddSingleton<ILoggingService, WebLoggingService>();
 builder.Services.AddSingleton<CasinoService>();
 

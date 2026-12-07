@@ -1,3 +1,4 @@
+using CasinoWeb.Data;
 using CasinoWeb.Games;
 using DiscordBot.Domain;
 using DiscordBot.Services.Fun.Casino;
@@ -18,12 +19,14 @@ public sealed class WebBlackjackServiceTests
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
     private readonly Queue<Card[]> _decks = new();
     private readonly BotSettings _settings = new() { Casino = new CasinoSettings { StartingTokens = Start, GameTimeoutMinutes = 5 } };
+    private readonly FakeWebCasinoStore _store;
     private readonly WebBlackjackService _blackjack;
 
     public WebBlackjackServiceTests()
     {
+        _store = new FakeWebCasinoStore(_database.Repo);
         var casino = new CasinoService(_database, _logging, _settings);
-        _blackjack = new WebBlackjackService(casino, _settings, _logging, _clock, () => new RiggedBlackjack(_decks.Dequeue()));
+        _blackjack = new WebBlackjackService(casino, _store, _settings, _logging, _clock, () => new RiggedBlackjack(_decks.Dequeue()));
     }
 
     private long Balance => _database.Repo.Users[PlayerId].Tokens;
@@ -264,6 +267,124 @@ public sealed class WebBlackjackServiceTests
         var next = await DealAsync(100, 10, 10, 9, 7);
         Assert.Equal(BlackjackStatus.Ok, next.Status);
         Assert.NotEqual(first.Hand!.HandId, next.Hand!.HandId);
+    }
+
+    #endregion
+
+    #region Bets in play (AC1)
+
+    private string HandKey(BlackjackPlay play) => $"blackjack:{play.Hand!.HandId}";
+
+    [Fact]
+    public async Task A_deal_records_the_bet_as_the_bet_in_play_of_the_hand()
+    {
+        var play = await DealAsync(100, 10, 10, 9, 7);
+
+        Assert.Equal([new Stake(HandKey(play), PlayerId, 100)], _store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_refused_deal_leaves_no_bet_in_play()
+    {
+        SetBalance(50);
+
+        await DealAsync(100, 10, 10, 9, 7);
+
+        Assert.Empty(_store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_double_down_adds_a_second_bet_to_the_bet_in_play_of_the_hand()
+    {
+        // 5 + 6 = 11, doubled on a 10 for 21. The settlement fails, so the bet in play is still there to be seen.
+        var deal = await DealAsync(100, 5, 10, 6, 7, 10);
+        _database.Repo.FailAdjust = true;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.DoubleDown);
+
+        Assert.Equal([new Stake(HandKey(deal), PlayerId, 200)], _store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_double_down_that_wins_deletes_the_bet_in_play_when_it_pays()
+    {
+        await DealAsync(100, 5, 10, 6, 7, 10);
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.DoubleDown);
+
+        Assert.Empty(_store.Stakes);
+        Assert.Equal(Start + 200, Balance);
+    }
+
+    [Fact]
+    public async Task A_refused_double_down_leaves_the_bet_as_it_was()
+    {
+        SetBalance(150);
+        var deal = await DealAsync(100, 5, 10, 6, 7, 10);
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.DoubleDown);
+
+        Assert.Equal([new Stake(HandKey(deal), PlayerId, 100)], _store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_blackjack_on_the_deal_leaves_no_bet_in_play()
+    {
+        await DealAsync(100, 1, 10, 13, 7);
+
+        Assert.Empty(_store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_settlement_that_fails_keeps_the_bet_in_play_so_the_next_start_gives_it_back()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        _database.Repo.FailAdjust = true;
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        Assert.Equal([new Stake(HandKey(deal), PlayerId, 100)], _store.Stakes);
+    }
+
+    [Fact]
+    public async Task A_bet_left_in_play_by_an_earlier_hand_with_the_same_key_is_given_back_not_lost_with_this_settlement()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        _store.Hold(PlayerId, HandKey(deal), 40); // what a failed give-back of an earlier hand left
+
+        await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand);
+
+        // 19 beats the dealer's 17: the bet and the win come back, and so do the 40.
+        Assert.Equal(Start - 100 + 200 + 40, Balance);
+        Assert.Empty(_store.Stakes);
+        Assert.Equal(100, Assert.Single(GameTransactions).Amount);
+        Assert.Contains(_logging.Lines, l => l.Message.Contains($"gave back 40 tokens left in play from an earlier game to user {Player}, hand {deal.Hand!.HandId}"));
+    }
+
+    [Fact]
+    public async Task A_bet_that_is_already_gone_is_not_paid_a_second_time()
+    {
+        var deal = await DealAsync(100, 10, 10, 9, 7);
+        // The start-up recovery of a restart gave the bet back while this process still held the hand.
+        Assert.Equal(100, await _store.GiveBackAsync(PlayerId, HandKey(deal)));
+
+        var play = await _blackjack.ActAsync(Player, BlackjackPlayerAction.Hit);
+        play = play.Hand is { IsFinished: false } ? await _blackjack.ActAsync(Player, BlackjackPlayerAction.Stand) : play;
+
+        Assert.Equal(BlackjackStatus.Failed, play.Status);
+        Assert.Equal(Start, Balance);
+        Assert.Empty(GameTransactions);
+        Assert.Contains(_logging.Lines, l => l.Message.Contains("no bet in play to settle hand"));
+    }
+
+    [Fact]
+    public async Task Stopping_deletes_the_bets_in_play()
+    {
+        await DealAsync(100, 10, 10, 9, 7);
+
+        await _blackjack.ReleaseAllAsync();
+
+        Assert.Empty(_store.Stakes);
     }
 
     #endregion

@@ -78,6 +78,9 @@ public sealed record SlotsPlay
 public class SlotsService
 {
     private const string GameName = "Slots";
+
+    /// <summary>The transaction detail key that marks a free respin's settlement, which has no bet of its own.</summary>
+    public const string RespinDetail = "respin";
     private static readonly TimeSpan HoldLifetime = TimeSpan.FromMinutes(10);
 
     private readonly ISlotsLedger _ledger;
@@ -259,7 +262,7 @@ public class SlotsService
             return (payout, net, balanceBefore, pot, share);
 
         var details = new Dictionary<string, string> { ["game"] = GameName };
-        if (result.IsRespin) details["respin"] = "true";
+        if (result.IsRespin) details[RespinDetail] = "true";
         if (result.IsJackpot) details["jackpot"] = payout.ToString();
 
         long balance;
