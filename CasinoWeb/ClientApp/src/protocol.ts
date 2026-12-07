@@ -227,6 +227,35 @@ export interface BlackjackTableHand {
   seats: BlackjackTableSeat[];
 }
 
+export type RpsChoice = 'paper' | 'rock' | 'scissors';
+
+/** A seat's hand at a Rock Paper Scissors table. */
+export interface RpsSeat {
+  /** What the seat has at stake: the table's bet. */
+  bet: number;
+  /** The seat has chosen. */
+  chosen: boolean;
+  /** What the seat chose; `null` for everyone, the viewer included, until both seats have chosen (and for good when the hand ended by a forfeit). */
+  choice: RpsChoice | null;
+  /** Once the hand is over, the tokens credited back: both bets for a win, the bet for a tie, 0 for a loss. */
+  credited: number;
+  /** The seat gave up the hand: it left, or its turn ran out. */
+  forfeited: boolean;
+  /** `win`, `tie` or `loss` once the hand is over. */
+  result: 'loss' | 'tie' | 'win' | null;
+  seat: number;
+}
+
+export interface RpsHand {
+  /** The hand is over and paid. */
+  finished: boolean;
+  /** The seat that chooses first this hand. */
+  firstSeat: number;
+  /** What the viewer may choose; `null` unless it is their turn. */
+  options: RpsChoice[] | null;
+  seats: RpsSeat[];
+}
+
 export interface TableView {
   id: number;
   blackjackHand: BlackjackTableHand | null;
@@ -238,6 +267,7 @@ export interface TableView {
   nextHandSecondsLeft: number | null;
   /** The viewer's seat; `null` for a watcher. */
   mySeat: number | null;
+  rpsHand: RpsHand | null;
   seats: TableSeat[];
   stakes: Stakes;
   /** The seat that must act; `null` between hands. */

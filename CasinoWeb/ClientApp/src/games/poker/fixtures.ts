@@ -43,6 +43,7 @@ export function view(overrides: Partial<TableView> = {}): TableView {
     maxSeats: 6,
     mySeat: 0,
     nextHandSecondsLeft: null,
+    rpsHand: null,
     seats: [
       { away: false, isAi: false, name: 'Ada', seat: 0 },
       { away: false, isAi: false, name: 'Bob', seat: 1 },

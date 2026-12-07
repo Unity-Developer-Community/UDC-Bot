@@ -11,6 +11,7 @@ export const GAMES: readonly Game[] = [
   { id: 'blackjack', title: 'Blackjack', description: 'Beat the dealer to 21.' },
   { id: 'blackjack-tables', title: 'Blackjack tables', description: 'Play blackjack against the dealer with other members at a shared table.' },
   { id: 'poker', title: 'Poker', description: 'Texas Hold\'em against other members at shared tables.' },
+  { id: 'rock-paper-scissors', title: 'Rock Paper Scissors', description: 'Beat another member at a shared table, winner takes both bets.' },
 ];
 
 export interface TokenTool {

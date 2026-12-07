@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.9.
+Status: finished, waiting for the user's review.
 
 ## Goal
 
@@ -147,8 +147,10 @@ Needs you: nothing until #417.9.
 
 Depends on: #417.7, #417.8.
 
-- [ ] Lobby entry `Rock Paper Scissors`, table screen, `Rules` section; vitest; screenshots (AC8, AC9).
-- [ ] `docs/casino.md`, `docs/features.md`, `CasinoWeb/ClientApp/AGENTS.md`.
+- [x] Lobby entry `Rock Paper Scissors`, table screen, `Rules` section; vitest; screenshots (AC8, AC9).
+- [x] `docs/casino.md`, `docs/features.md`, `CasinoWeb/ClientApp/AGENTS.md`.
 
+Decided during the run: the page keeps the member's own choice in the controller (`RpsGame.myChoice`) and shows it only while the server says their seat has chosen and shows no choice yet, with `hidden until both have chosen` beside it, and `not revealed because the hand ended early` after a forfeit; the alternative is showing only that the seat has chosen; change it in `rpsGame.ts` and `rpsPage.ts` (`handLine`).
+Decided during the run: the lobby entry `Rock Paper Scissors` (`rock-paper-scissors`) sits last, after Poker, and the bet option reads `Bet 10 (needs 10 tokens to sit)` without a per-hand maximum, since the bet is all a hand takes; the alternative is the entry beside the other table games and the poker wording; change it in `views/lobby.ts` and `views/tables.ts`.
 Visible after: Rock Paper Scissors tables playable locally, with AI seats.
 Needs you: on dev, play a Blackjack table and a Rock Paper Scissors hand with two accounts, restart the casino pod mid-hand and check the hand carries on (at the end).

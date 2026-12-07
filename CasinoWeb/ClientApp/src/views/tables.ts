@@ -23,6 +23,9 @@ export function stakesLabel(kind: TableKind, stakes: Stakes): string {
 
 function stakesHelp(kind: TableKind, stakes: Stakes): string {
   const need = `needs ${formatTokens(stakes.minBalance)} tokens to sit`;
+  // The bet is all a Rock Paper Scissors hand takes, so there is no larger amount to name.
+  if (kind === 'rockPaperScissors')
+    return `${stakesLabel(kind, stakes)} (${need})`;
   const most = kind === 'blackjack'
     ? `up to ${formatTokens(stakes.maxCommit)} per hand with a double down`
     : `up to ${formatTokens(stakes.maxCommit)} per hand`;

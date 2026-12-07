@@ -7,6 +7,7 @@ import { CasinoApi } from '@/casinoApi';
 import { renderBlackjackScreen } from '@/games/blackjack/blackjackPage';
 import { renderBlackjackTableScreen } from '@/games/blackjackTable/blackjackTablePage';
 import { renderPokerScreen } from '@/games/poker/pokerPage';
+import { renderRpsScreen } from '@/games/rps/rpsPage';
 import { renderSlotsScreen } from '@/games/slots/slotsPage';
 import { loginUrl, resolveScreen } from '@/routes';
 import { renderGiftScreen } from '@/views/gift';
@@ -18,7 +19,7 @@ import { statusPage } from '@/views/pages';
 import { renderStatisticsScreen } from '@/views/statistics';
 
 /** The screen that plays each game of the tables, for a reload that finds the member still seated. */
-const TABLE_SCREENS: Partial<Record<TableKind, string>> = { blackjack: 'blackjack-tables', poker: 'poker' };
+const TABLE_SCREENS: Partial<Record<TableKind, string>> = { blackjack: 'blackjack-tables', poker: 'poker', rockPaperScissors: 'rock-paper-scissors' };
 
 export interface AppDeps {
   /** Started once the lobby is shown. Without one the games are not playable. */
@@ -109,10 +110,11 @@ export async function startApp(root: HTMLElement, deps: AppDeps = {}): Promise<v
         return;
       }
 
-      const screens: Record<string, typeof renderBlackjackScreen | typeof renderBlackjackTableScreen | typeof renderPokerScreen | typeof renderSlotsScreen> = {
+      const screens: Record<string, typeof renderBlackjackScreen | typeof renderBlackjackTableScreen | typeof renderPokerScreen | typeof renderRpsScreen | typeof renderSlotsScreen> = {
         'blackjack': renderBlackjackScreen,
         'blackjack-tables': renderBlackjackTableScreen,
         'poker': renderPokerScreen,
+        'rock-paper-scissors': renderRpsScreen,
         'slots': renderSlotsScreen,
       };
       function showLobby(): void {

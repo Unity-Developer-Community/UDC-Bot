@@ -79,6 +79,18 @@ describe('tables view', () => {
     expect(handlers.onCreate).toHaveBeenCalledWith(50);
   });
 
+  it('words the bet of Rock Paper Scissors without a larger amount, for two seats', () => {
+    const bet: Stakes = { bigBlind: 10, maxCommit: 10, minBalance: 10, smallBlind: 0 };
+    const view = renderTables('rockPaperScissors', { onCreate: vi.fn(), onSit: vi.fn(), onWatch: vi.fn() });
+    document.body.append(view.element);
+
+    view.update([{ handRunning: true, id: 3, kind: 'rockPaperScissors', maxSeats: 2, seatsTaken: 2, stakes: bet }], [bet], false);
+
+    expect(view.element.querySelector('label')!.textContent).toBe('Bet');
+    expect(view.element.querySelector('option')!.textContent).toBe('Bet 10 (needs 10 tokens to sit)');
+    expect(view.element.querySelector('.table-info')!.textContent).toBe('Table 3 · Bet 10 · 2 of 2 seats taken · hand running');
+  });
+
   it('disables every button while a call runs', () => {
     const { view } = setup();
 

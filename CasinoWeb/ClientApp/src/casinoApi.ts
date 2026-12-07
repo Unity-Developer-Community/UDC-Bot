@@ -1,4 +1,4 @@
-import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GameLeaderboard, GameStatistic, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, SlotsHold, SlotsPlay, TableCall, TableKind, TableSummary, TableUpdate, TokenLeaderboard } from '@/protocol';
+import type { BalanceChanged, BlackjackAction, BlackjackPlay, DailyClaim, GameLeaderboard, GameStatistic, GiftResult, HistoryPage, HubErrorCode, HubState, Member, PokerActionKind, RpsChoice, SlotsHold, SlotsPlay, TableCall, TableKind, TableSummary, TableUpdate, TokenLeaderboard } from '@/protocol';
 
 import { hubErrorCode } from '@/protocol';
 
@@ -98,6 +98,11 @@ export class CasinoApi {
   /** Acts at the table; `amount` is the total of the player's bet in this street, for a bet or a raise. */
   async pokerAct(action: PokerActionKind, amount: number): Promise<TableCall> {
     return this.call('PokerAct', action, amount);
+  }
+
+  /** Chooses at the Rock Paper Scissors table the member sits at; the choice stays secret until both have chosen. */
+  async rpsChoose(choice: RpsChoice): Promise<TableCall> {
+    return this.call('RpsChoose', choice);
   }
 
   async slotsRespin(offerId: number): Promise<SlotsPlay> {

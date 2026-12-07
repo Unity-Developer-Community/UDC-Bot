@@ -472,5 +472,7 @@ function handEnded(view: TableView, before: TableView | null): boolean {
     return before?.hand?.street !== 'showdown';
   if (view.blackjackHand?.finished)
     return !before?.blackjackHand?.finished;
+  if (view.rpsHand?.finished)
+    return !before?.rpsHand?.finished;
   return false;
 }
