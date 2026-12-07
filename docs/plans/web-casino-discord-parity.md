@@ -1,6 +1,6 @@
 # #417 Web casino: everything the Discord casino does
 
-Status: approved; next: #417.7.
+Status: approved; next: #417.8.
 
 ## Goal
 
@@ -120,9 +120,12 @@ Needs you: nothing.
 
 Depends on: #417.5.
 
-- [ ] Pure rules, `RpsTableGame`, save and restore, AI seats, `RpsChoose`, DTOs; unit, restore and hub tests (AC11, AC12, AC13); `CasinoWeb/README.md`.
-- [ ] Rock Paper Scissors' presets (bets 10, 50, 250) and its `TableKinds` entries (`Presets`, `MinBalance`, `MaxStake`), with the poker-only assertions in `TableKindsTests` and `TableHubTests` updated.
+- [x] Pure rules, `RpsTableGame`, save and restore, AI seats, `RpsChoose`, DTOs; unit, restore and hub tests (AC11, AC12, AC13); `CasinoWeb/README.md`.
+- [x] Rock Paper Scissors' presets (bets 10, 50, 250) and its `TableKinds` entries (`Presets`, `MinBalance`, `MaxStake`), with the poker-only assertions in `TableKindsTests` and `TableHubTests` updated.
 
+Decided during the run: a Rock Paper Scissors hand travels in a new `rpsHand` field of `TableViewDto` (next to `hand` and `blackjackHand`), with `rpsHand.seats[].chosen` telling who has chosen and `choice` null for everyone, the first chooser included, until both chose; a hand that ended by a timeout or a leave never shows a choice, since both never chose, so the client keeps its own choice to show it meanwhile; the alternative is showing a player their own choice and the choices of a forfeited hand; change it in `RpsTableGame.View`.
+Decided during the run: a turn that runs out is played as the internal action word `timeout`, which `RpsTableGame.Act` turns into a forfeit and `Price` refuses from clients (`notAllowed`), so no client can forfeit on purpose by sending it; the alternative is a dedicated method on `ITableGame`; change it in `RpsTableGame`.
+Decided during the run: the first chooser is the lower seat for a new pair and then the seat that did not choose first last hand, saved as `RpsGameSnapshot.First` (and `PreviousFirst` for a cancelled deal) so a restart keeps the alternation; the alternative is the alternation counted from the hand number; change it in `RpsTableGame.Deal`.
 Visible after: nothing in the browser yet.
 Needs you: nothing.
 

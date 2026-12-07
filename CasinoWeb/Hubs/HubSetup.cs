@@ -70,6 +70,7 @@ public static class HubSetup
         {
             TableGameKind.Poker => new PokerTableGame(stakes),
             TableGameKind.Blackjack => new BlackjackTableGame(stakes),
+            TableGameKind.RockPaperScissors => new RpsTableGame(stakes),
             _ => throw new NotSupportedException($"There is no table game for {kind}"),
         });
         services.AddSingleton<TableService>();

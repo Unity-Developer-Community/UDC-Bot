@@ -16,11 +16,15 @@ public static class TableKinds
     // One bet per hand, kept as the big blind (no small blind) so a saved table's stakes keep one shape.
     private static readonly IReadOnlyList<TableStakes> BlackjackPresets = [new(0, 10), new(0, 50), new(0, 250)];
 
-    /// <summary>The stakes a table of this kind can be created with; empty for a kind that has no table game yet.</summary>
+    // The same three bets as blackjack: one bet per hand, kept as the big blind.
+    private static readonly IReadOnlyList<TableStakes> RpsPresets = [new(0, 10), new(0, 50), new(0, 250)];
+
+    /// <summary>The stakes a table of this kind can be created with.</summary>
     public static IReadOnlyList<TableStakes> Presets(TableGameKind kind) => kind switch
     {
         TableGameKind.Poker => PokerPresets,
         TableGameKind.Blackjack => BlackjackPresets,
+        TableGameKind.RockPaperScissors => RpsPresets,
         _ => [],
     };
 
@@ -32,6 +36,7 @@ public static class TableKinds
     {
         TableGameKind.Poker => PokerTableGame.MinBalanceFor(stakes),
         TableGameKind.Blackjack => BlackjackTableGame.MinBalanceFor(stakes),
+        TableGameKind.RockPaperScissors => RpsTableGame.MinBalanceFor(stakes),
         _ => throw NoGame(kind),
     };
 
@@ -40,6 +45,7 @@ public static class TableKinds
     {
         TableGameKind.Poker => PokerTableGame.MaxStakeFor(stakes),
         TableGameKind.Blackjack => BlackjackTableGame.MaxStakeFor(stakes),
+        TableGameKind.RockPaperScissors => RpsTableGame.MaxStakeFor(stakes),
         _ => throw NoGame(kind),
     };
 

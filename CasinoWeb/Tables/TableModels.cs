@@ -1,4 +1,5 @@
 using CasinoWeb.Games.Poker;
+using CasinoWeb.Games.Rps;
 using DiscordBot.Domain;
 
 namespace CasinoWeb.Tables;
@@ -19,7 +20,7 @@ public static class TableRules
     public static readonly TimeSpan BetweenHands = TimeSpan.FromSeconds(5);
 }
 
-/// <summary>The stakes of a table: the blinds of a poker table; the bet of a blackjack table is its <see cref="BigBlind"/>, with no small blind.</summary>
+/// <summary>The stakes of a table: the blinds of a poker table; the bet of a blackjack or Rock Paper Scissors table is its <see cref="BigBlind"/>, with no small blind.</summary>
 public sealed record TableStakes(long SmallBlind, long BigBlind);
 
 public enum TableStatus
@@ -62,7 +63,7 @@ public enum TableRefusal
     InsufficientBalance,
 }
 
-/// <param name="Kind">At poker <c>fold</c>, <c>check</c>, <c>call</c>, <c>bet</c>, <c>raise</c> or <c>allIn</c>; at blackjack <c>hit</c>, <c>stand</c> or <c>doubleDown</c>.</param>
+/// <param name="Kind">At poker <c>fold</c>, <c>check</c>, <c>call</c>, <c>bet</c>, <c>raise</c> or <c>allIn</c>; at blackjack <c>hit</c>, <c>stand</c> or <c>doubleDown</c>; at Rock Paper Scissors <c>rock</c>, <c>paper</c> or <c>scissors</c>.</param>
 /// <param name="Amount">For a bet or raise, the total of the player's bet in the street.</param>
 public sealed record TableAction(string Kind, long Amount = 0);
 
@@ -115,6 +116,17 @@ public sealed record BlackjackTableHandView(
     int DealerValue,
     bool Finished,
     IReadOnlyList<BlackjackPlayerAction>? Options) : HandView;
+
+/// <param name="Chosen">The seat has chosen (its choice is not shown before both did).</param>
+/// <param name="Choice">The seat's choice; <c>null</c> until both seats chose, whoever looks, and after a hand one seat gave up.</param>
+/// <param name="Outcome">Set once the hand is over.</param>
+/// <param name="Forfeited">The seat gave up the hand: it left, or its turn ran out.</param>
+/// <param name="Credited">Once the hand is over, the tokens credited back: both bets for a win, the bet for a tie, 0 for a loss.</param>
+public sealed record RpsSeatView(int Seat, long Bet, bool Chosen, RpsChoice? Choice, RpsOutcome? Outcome, bool Forfeited, long Credited);
+
+/// <param name="FirstSeat">The seat that chooses first this hand.</param>
+/// <param name="Options">What the viewer may choose; <c>null</c> unless it is their turn.</param>
+public sealed record RpsTableHandView(IReadOnlyList<RpsSeatView> Seats, int FirstSeat, bool Finished, IReadOnlyList<RpsChoice>? Options) : HandView;
 
 /// <summary>A table as one viewer sees it.</summary>
 /// <param name="TurnSeat">The seat that must act, with <paramref name="TurnSecondsLeft"/> seconds to do it; <c>null</c> between hands.</param>

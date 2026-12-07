@@ -247,7 +247,7 @@ public sealed class Table(
                 await ledger.GiveBackAsync(game.Kind, userId, quote.Cost, id, hand.Number);
             }
 
-            await logging.LogChannelAndFile($"{Log}: ERROR {Where(hand.Number)}: the rules refused {action.Kind} for user {userId} after pricing it", ExtendedLogSeverity.Error);
+            await logging.LogChannelAndFile($"{Log}: ERROR {Where(hand.Number)}: the rules refused an action of user {userId} after pricing it", ExtendedLogSeverity.Error);
             return new TableResult(TableStatus.Failed, BuildView(userId));
         }
 

@@ -36,16 +36,27 @@ public sealed class TableKindsTests
     }
 
     [Fact]
-    public void Poker_and_blackjack_offer_stakes_until_rock_paper_scissors_has_a_table_game()
+    public void Every_game_offers_its_stakes()
     {
         Assert.Equal([new TableStakes(1, 2), new TableStakes(5, 10), new TableStakes(25, 50)], TableKinds.Presets(TableGameKind.Poker));
         Assert.Equal([new TableStakes(0, 10), new TableStakes(0, 50), new TableStakes(0, 250)], TableKinds.Presets(TableGameKind.Blackjack));
-        Assert.Empty(TableKinds.Presets(TableGameKind.RockPaperScissors));
+        Assert.Equal([new TableStakes(0, 10), new TableStakes(0, 50), new TableStakes(0, 250)], TableKinds.Presets(TableGameKind.RockPaperScissors));
         Assert.Equal(new TableStakes(5, 10), TableKinds.FindStakes(TableGameKind.Poker, 10));
         Assert.Null(TableKinds.FindStakes(TableGameKind.Poker, 7));
         Assert.Equal(new TableStakes(0, 50), TableKinds.FindStakes(TableGameKind.Blackjack, 50));
         Assert.Null(TableKinds.FindStakes(TableGameKind.Blackjack, 2));
-        Assert.Null(TableKinds.FindStakes(TableGameKind.RockPaperScissors, 10));
+        Assert.Equal(new TableStakes(0, 10), TableKinds.FindStakes(TableGameKind.RockPaperScissors, 10));
+        Assert.Null(TableKinds.FindStakes(TableGameKind.RockPaperScissors, 7));
+    }
+
+    [Fact]
+    public void Rock_paper_scissors_asks_one_bet_to_sit_commits_one_and_seats_two()
+    {
+        var stakes = new TableStakes(0, 50);
+
+        Assert.Equal((50, 50), (TableKinds.MinBalance(TableGameKind.RockPaperScissors, stakes), TableKinds.MaxStake(TableGameKind.RockPaperScissors, stakes)));
+        var game = new RpsTableGame(stakes);
+        Assert.Equal((2, 2, TableGameKind.RockPaperScissors, "Rock Paper Scissors"), (RpsTableGame.Seats, game.MinPlayers, game.Kind, game.Name));
     }
 
     [Fact]

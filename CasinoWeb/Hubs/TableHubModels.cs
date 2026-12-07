@@ -1,4 +1,5 @@
 using CasinoWeb.Games.Poker;
+using CasinoWeb.Games.Rps;
 using CasinoWeb.Tables;
 using DiscordBot.Domain;
 
@@ -45,6 +46,7 @@ public sealed record TableSeatDto(int Seat, string Name, bool IsAi, bool Away)
 /// <param name="MySeat">The viewer's seat; <c>null</c> for a watcher.</param>
 /// <param name="Hand">The hand of a poker table; <c>null</c> at the other games or before the first deal.</param>
 /// <param name="BlackjackHand">The hand of a blackjack table; <c>null</c> at the other games or before the first deal.</param>
+/// <param name="RpsHand">The hand of a Rock Paper Scissors table; <c>null</c> at the other games or before the first deal.</param>
 public sealed record TableViewDto(
     int Id,
     string Kind,
@@ -57,7 +59,8 @@ public sealed record TableViewDto(
     int? TurnSecondsLeft,
     int? NextHandSecondsLeft,
     int? MySeat,
-    BlackjackTableHandDto? BlackjackHand = null)
+    BlackjackTableHandDto? BlackjackHand = null,
+    RpsHandDto? RpsHand = null)
 {
     public static TableViewDto From(TableView view) => new(
         view.Id,
@@ -71,7 +74,8 @@ public sealed record TableViewDto(
         view.TurnSecondsLeft,
         view.NextHandSecondsLeft,
         view.MySeat,
-        view.Hand is BlackjackTableHandView blackjack ? BlackjackTableHandDto.From(blackjack) : null);
+        view.Hand is BlackjackTableHandView blackjack ? BlackjackTableHandDto.From(blackjack) : null,
+        view.Hand is RpsTableHandView rps ? RpsHandDto.From(rps) : null);
 }
 
 /// <param name="Dealer">The dealer's cards: only the first while the hand runs, the second is face down until the dealer plays.</param>
@@ -108,6 +112,35 @@ public sealed record BlackjackSeatDto(int Seat, long Bet, IReadOnlyList<CardDto>
         seat.Blackjack,
         seat.Stood,
         seat.Result == GamePlayerResult.NoResult ? null : BlackjackWire.Result(seat.Result),
+        seat.Credited);
+}
+
+/// <param name="FirstSeat">The seat that chooses first this hand.</param>
+/// <param name="Finished">The hand is over and paid (or about to be).</param>
+/// <param name="Options">What the viewer may choose: <c>rock</c>, <c>paper</c>, <c>scissors</c>; <c>null</c> unless it is their turn.</param>
+public sealed record RpsHandDto(IReadOnlyList<RpsSeatDto> Seats, int FirstSeat, bool Finished, IReadOnlyList<string>? Options)
+{
+    public static RpsHandDto From(RpsTableHandView hand) => new(
+        [.. hand.Seats.Select(RpsSeatDto.From)],
+        hand.FirstSeat,
+        hand.Finished,
+        hand.Options?.Select(RpsTableGame.Word).ToArray());
+}
+
+/// <param name="Chosen">The seat has chosen.</param>
+/// <param name="Choice"><c>rock</c>, <c>paper</c> or <c>scissors</c>, once both seats have chosen and for no one before; otherwise <c>null</c>.</param>
+/// <param name="Result"><c>win</c>, <c>tie</c> or <c>loss</c> once the hand is over, otherwise <c>null</c>.</param>
+/// <param name="Forfeited">The seat gave up the hand: it left, or its turn ran out.</param>
+/// <param name="Credited">Once the hand is over, the tokens credited back: both bets for a win, the bet for a tie, 0 for a loss.</param>
+public sealed record RpsSeatDto(int Seat, long Bet, bool Chosen, string? Choice, string? Result, bool Forfeited, long Credited)
+{
+    public static RpsSeatDto From(RpsSeatView seat) => new(
+        seat.Seat,
+        seat.Bet,
+        seat.Chosen,
+        seat.Choice is { } choice ? RpsTableGame.Word(choice) : null,
+        seat.Outcome is { } outcome ? TableWire.Name(outcome) : null,
+        seat.Forfeited,
         seat.Credited);
 }
 

@@ -4,6 +4,7 @@ using CasinoWeb.Configuration;
 using CasinoWeb.Data;
 using CasinoWeb.Games;
 using CasinoWeb.Games.Poker;
+using CasinoWeb.Games.Rps;
 using CasinoWeb.Tables;
 using DiscordBot.Domain;
 using DiscordBot.Services.Fun.Casino;
@@ -44,6 +45,9 @@ internal sealed class SharedStorage
     /// <summary>The decks of the next blackjack table hands, top card first; a shuffled deck when empty.</summary>
     public Queue<Card[]> BlackjackTableDecks { get; } = new();
 
+    /// <summary>What the AI seat of the next Rock Paper Scissors turns chooses; random when empty.</summary>
+    public Queue<RpsChoice> RpsAiChoices { get; } = new();
+
     /// <summary>The cards of the next blackjack hands, one array per hand (see <see cref="RiggedBlackjack"/>); a shuffled deck when empty.</summary>
     public Queue<Card[]> BlackjackDecks { get; } = new();
 
@@ -76,6 +80,7 @@ internal sealed class Casino
             (kind, stakes) => kind switch
             {
                 TableGameKind.Blackjack => new BlackjackTableGame(stakes, players => storage.BlackjackTableDecks.TryDequeue(out var cards) ? cards : BlackjackTableGame.ShuffledDeck(players)),
+                TableGameKind.RockPaperScissors => new RpsTableGame(stakes, () => storage.RpsAiChoices.TryDequeue(out var choice) ? choice : (RpsChoice)Random.Shared.Next(3)),
                 _ => new PokerTableGame(stakes, () => storage.Decks.Count > 0 ? storage.Decks.Dequeue() : HoldemDeck.Shuffled()),
             });
         Blackjack = new WebBlackjackService(

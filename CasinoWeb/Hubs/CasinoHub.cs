@@ -196,6 +196,11 @@ public sealed class CasinoHub(
     public async Task<TableCallDto> BlackjackTableAct(string action) =>
         TableCallDto.From(await tables.ActAsync(UserId, action, game: TableGameKind.Blackjack));
 
+    /// <param name="choice"><c>rock</c>, <c>paper</c> or <c>scissors</c>; a choice stays secret until both players have chosen.</param>
+    [GameAction]
+    public async Task<TableCallDto> RpsChoose(string choice) =>
+        TableCallDto.From(await tables.ActAsync(UserId, choice, game: TableGameKind.RockPaperScissors));
+
     private string DisplayName
     {
         get

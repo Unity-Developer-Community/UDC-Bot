@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CasinoWeb.Games.Poker;
+using CasinoWeb.Games.Rps;
 using DiscordBot.Domain;
 
 namespace CasinoWeb.Tables;
@@ -38,6 +39,7 @@ public sealed record ParticipantSnapshot(int Seat, ulong? UserId, long Reserved)
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Type")]
 [JsonDerivedType(typeof(PokerGameSnapshot), "poker")]
 [JsonDerivedType(typeof(BlackjackGameSnapshot), "blackjack")]
+[JsonDerivedType(typeof(RpsGameSnapshot), "rps")]
 public abstract record GameSnapshot;
 
 /// <param name="Button">The seat that had the button in the last deal; -1 before the first.</param>
@@ -123,3 +125,23 @@ public sealed record BlackjackMove(BlackjackMoveKind Kind, int Seat, BlackjackPl
 /// <param name="Bet">What each seat bet at the deal; a double down in <paramref name="Moves"/> doubles it again on replay.</param>
 /// <param name="Deck">The whole deck in the order it was dealt from, the cards already dealt included.</param>
 public sealed record BlackjackHandRecord(IReadOnlyList<int> Seats, long Bet, IReadOnlyList<Card> Deck, IReadOnlyList<BlackjackMove> Moves);
+
+/// <param name="First">The seat that chose first in the last deal; -1 before the first. The next hand starts with the other seat.</param>
+/// <param name="PreviousFirst">The first chooser before it, which a cancelled deal goes back to.</param>
+/// <param name="Hand">The setup and journal of the hand the table holds; <c>null</c> before the first deal.</param>
+public sealed record RpsGameSnapshot(int First, int PreviousFirst, RpsHandRecord? Hand) : GameSnapshot;
+
+public enum RpsMoveKind
+{
+    Choose,
+    Forfeit,
+}
+
+/// <summary>One call the rules accepted: a choice of the seat, or the seat giving up the hand (it left or its turn ran out).</summary>
+public sealed record RpsMove(RpsMoveKind Kind, int Seat, RpsChoice Choice = RpsChoice.Rock);
+
+/// <summary>How a Rock Paper Scissors hand was dealt and every accepted call since: the hand is pure, so the same first chooser and the same calls give back the same hand.</summary>
+/// <param name="Seats">The two seats dealt in, in seat order.</param>
+/// <param name="Bet">What each seat put in at the deal.</param>
+/// <param name="First">The seat that chooses first.</param>
+public sealed record RpsHandRecord(IReadOnlyList<int> Seats, long Bet, int First, IReadOnlyList<RpsMove> Moves);

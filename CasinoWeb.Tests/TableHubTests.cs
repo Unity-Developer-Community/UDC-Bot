@@ -53,6 +53,8 @@ public sealed class TableHubTests : IAsyncDisposable
 
         public Task<TableCallDto> BlackjackAct(string action) => Call(nameof(CasinoHub.BlackjackTableAct), action);
 
+        public Task<TableCallDto> RpsChoose(string choice) => Call(nameof(CasinoHub.RpsChoose), choice);
+
         public Task<HubState> State() => InvokeAsync<HubState>(nameof(CasinoHub.GetState));
     }
 
@@ -175,9 +177,10 @@ public sealed class TableHubTests : IAsyncDisposable
     {
         var ann = await ConnectAsync(Ann);
         var before = (await ann.State()).Tables;
-        Assert.Equal(["poker", "blackjack"], before.Kinds.Select(k => k.Kind));
+        Assert.Equal(["poker", "blackjack", "rockPaperScissors"], before.Kinds.Select(k => k.Kind));
         Assert.Equal([new StakesDto(1, 2, 20, 200), new StakesDto(5, 10, 100, 1000), new StakesDto(25, 50, 500, 5000)], before.Kinds[0].Stakes);
         Assert.Equal([new StakesDto(0, 10, 10, 20), new StakesDto(0, 50, 50, 100), new StakesDto(0, 250, 250, 500)], before.Kinds[1].Stakes);
+        Assert.Equal([new StakesDto(0, 10, 10, 10), new StakesDto(0, 50, 50, 50), new StakesDto(0, 250, 250, 250)], before.Kinds[2].Stakes);
         Assert.False(before.AllowAiSeats);
         Assert.Null(before.Table);
 
@@ -196,8 +199,8 @@ public sealed class TableHubTests : IAsyncDisposable
         var bob = await ConnectAsync(Bob);
 
         Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), "poker", 7L)).Status);
-        // A game that is not offered (no presets), a game that does not exist, a number in place of a name, a list and padded names.
-        foreach (var kind in new[] { "rockPaperScissors", "roulette", "1", "poker,blackjack", " poker", "poker ", "" })
+        // A game that does not exist, a number in place of a name, a list and padded names.
+        foreach (var kind in new[] { "roulette", "1", "poker,blackjack", " poker", "poker ", "" })
         {
             Pace();
             Assert.Equal("badStakes", (await ann.Call(nameof(CasinoHub.TableCreate), kind, BigBlind)).Status);
@@ -541,6 +544,103 @@ public sealed class TableHubTests : IAsyncDisposable
         Pace();
         var blackjack = await ann.BlackjackAct("stand");
         Assert.Equal(("refused", "notAllowed"), (blackjack.Status, blackjack.Refusal));
+    }
+
+    #endregion
+
+    #region Rock Paper Scissors tables
+
+    /// <summary>Ann (seat 0) and Bob (seat 1) at a Rock Paper Scissors table of 10, Cid watching; the first hand is dealt.</summary>
+    private async Task<(Player Ann, Player Bob, Player Cid)> StartRpsHandAsync()
+    {
+        var ann = await ConnectAsync(Ann);
+        var bob = await ConnectAsync(Bob);
+        var cid = await ConnectAsync(Cid);
+        Assert.Equal("ok", (await ann.Call(nameof(CasinoHub.TableCreate), "rockPaperScissors", BigBlind)).Status);
+        Assert.Equal("ok", (await cid.Call(nameof(CasinoHub.TableWatch), 1)).Status);
+        Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableSit), 1, (int?)null)).Status);
+        await TickAsync();
+        await UpdateWhereAsync(ann, view => view.HandRunning);
+        return (ann, bob, cid);
+    }
+
+    [Fact]
+    public async Task A_rock_paper_scissors_table_opens_deals_and_never_sends_a_choice_before_both_chose()
+    {
+        var (ann, bob, cid) = await StartRpsHandAsync();
+
+        var annView = (await UpdateWhereAsync(ann, view => view.HandRunning)).View!;
+        Assert.Equal(("rockPaperScissors", 2, new StakesDto(0, 10, 10, 10)), (annView.Kind, annView.MaxSeats, annView.Stakes));
+        Assert.Null(annView.Hand);
+        Assert.Null(annView.BlackjackHand);
+        Assert.Equal(["rock", "paper", "scissors"], annView.RpsHand!.Options);
+        Assert.Equal(0, annView.RpsHand.FirstSeat);
+        Assert.Null((await UpdateWhereAsync(bob, view => view.HandRunning)).View!.RpsHand!.Options);
+        Assert.Null((await UpdateWhereAsync(cid, view => view.HandRunning)).View!.RpsHand!.Options);
+
+        Pace();
+        var first = await ann.RpsChoose("rock");
+        Assert.Equal("ok", first.Status);
+        Assert.All(first.View!.RpsHand!.Seats, seat => Assert.Null(seat.Choice));
+        Assert.True(first.View.RpsHand.Seats[0].Chosen);
+        await UpdateWhereAsync(bob, view => view.RpsHand?.Options is not null);
+        Assert.Equal("ok", (await bob.RpsChoose("scissors")).Status);
+
+        foreach (var player in new[] { ann, bob, cid })
+        {
+            var last = (await UpdateWhereAsync(player, view => view.RpsHand?.Finished == true)).View!.RpsHand!;
+            Assert.Equal(["rock", "scissors"], last.Seats.Select(s => s.Choice));
+            Assert.Equal(["win", "loss"], last.Seats.Select(s => s.Result));
+            Assert.Equal([20L, 0L], last.Seats.Select(s => s.Credited));
+
+            // Every push before the one that ended the hand: nobody was told a choice, the chooser included (AC12).
+            foreach (var hand in player.Updates.ToArray().Select(u => u.View?.RpsHand).Where(h => h is { Finished: false }))
+            {
+                Assert.All(hand!.Seats, seat => Assert.Null(seat.Choice));
+            }
+        }
+
+        var row = Assert.Single(await ann.InvokeAsync<TableSummaryDto[]>(nameof(CasinoHub.TablesList)));
+        Assert.Equal(("rockPaperScissors", 2), (row.Kind, row.SeatsTaken));
+    }
+
+    [Fact]
+    public async Task A_rock_paper_scissors_choice_is_refused_at_a_poker_table_and_a_poker_action_at_a_rock_paper_scissors_table()
+    {
+        var (ann, _, _) = await StartRpsHandAsync();
+
+        Pace();
+        var poker = await ann.Act("fold");
+        Assert.Equal(("refused", "notAllowed"), (poker.Status, poker.Refusal));
+        Pace();
+        var blackjack = await ann.BlackjackAct("stand");
+        Assert.Equal(("refused", "notAllowed"), (blackjack.Status, blackjack.Refusal));
+        Assert.True((await ann.State()).Tables.Table!.HandRunning);
+
+        await ann.Call(nameof(CasinoHub.TableLeave));
+        var bob = await ConnectAsync(Bob);
+        Assert.Equal("ok", (await bob.Call(nameof(CasinoHub.TableLeave))).Status);
+        Pace();
+        await ann.Call(nameof(CasinoHub.TableCreate), "poker", BigBlind);
+        Pace();
+        var rps = await ann.RpsChoose("rock");
+        Assert.Equal(("refused", "notAllowed"), (rps.Status, rps.Refusal));
+    }
+
+    [Fact]
+    public async Task A_rock_paper_scissors_choice_out_of_turn_or_in_the_wrong_words_is_refused()
+    {
+        var (ann, bob, _) = await StartRpsHandAsync();
+
+        Pace();
+        var early = await bob.RpsChoose("rock");
+        Assert.Equal(("refused", "notYourTurn"), (early.Status, early.Refusal));
+        Pace();
+        Assert.Equal("notAllowed", (await ann.RpsChoose("timeout")).Refusal);
+        Pace();
+        Assert.Equal("notAllowed", (await ann.RpsChoose("lizard")).Refusal);
+        Pace();
+        Assert.Equal("ok", (await ann.RpsChoose("paper")).Status);
     }
 
     #endregion

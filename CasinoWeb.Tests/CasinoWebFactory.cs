@@ -6,6 +6,7 @@ using CasinoWeb.Auth;
 using CasinoWeb.Data;
 using CasinoWeb.Games;
 using CasinoWeb.Games.Poker;
+using CasinoWeb.Games.Rps;
 using CasinoWeb.Hubs;
 using CasinoWeb.Tables;
 using DiscordBot.Domain;
@@ -64,6 +65,9 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
     /// <summary>The decks of the next blackjack table hands, top card first; a shuffled deck when empty.</summary>
     public Queue<Card[]> BlackjackTableDecks { get; } = new();
 
+    /// <summary>What the AI seat of the next Rock Paper Scissors turns chooses; random when empty.</summary>
+    public Queue<RpsChoice> RpsAiChoices { get; } = new();
+
     /// <summary>Set before the first request, when the host is built.</summary>
     public bool AllowAiSeats { get; set; }
     public BotSettings BotSettings { get; } = new()
@@ -105,6 +109,7 @@ public sealed class CasinoWebFactory : WebApplicationFactory<Program>
             services.AddSingleton<Func<TableGameKind, TableStakes, ITableGame>>(_ => (kind, stakes) => kind switch
             {
                 TableGameKind.Blackjack => new BlackjackTableGame(stakes, players => BlackjackTableDecks.TryDequeue(out var cards) ? cards : BlackjackTableGame.ShuffledDeck(players)),
+                TableGameKind.RockPaperScissors => new RpsTableGame(stakes, () => RpsAiChoices.TryDequeue(out var choice) ? choice : (RpsChoice)Random.Shared.Next(3)),
                 _ => new PokerTableGame(stakes, () => PokerDecks.TryDequeue(out var cards) ? cards : HoldemDeck.Shuffled()),
             });
             // The tables' clocks move only when a test ticks them (TableService.TickAsync), not on a real second.
