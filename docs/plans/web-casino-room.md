@@ -1,6 +1,6 @@
 # #413 Web casino: a walkable 2D room, first prototype
 
-Status: written and reviewed, waiting for the user's approval; next: #413.0, then #413.1.
+Status: approved ("Continue the plan", 2026-12-08); #413.0 done; next: #413.1, which ends at the user's look at the room (stops the run). Board pictures: `C:\Users\pierr\AppData\Local\Temp\claude\s\531304953141\scratchpad\pictures` (13 PNGs: `room-*`, `hud-*`, `slots-panel-*`); boards, canvas runtime and `render-boards.mjs` sit beside them in `boards` and `tools` (`node render-boards.mjs` there makes the pictures again; the boards come from the canvas page `Web casino #411`).
 
 ## Goal
 
@@ -46,7 +46,7 @@ Each item updates the docs it makes stale in its own commit; #413.4 checks them.
 
 Done by the main session before `/run-plan`, since a run's agents may lack the artifact tools; not reviewed.
 
-- [ ] Copy into a scratchpad folder the boards `CasinoRoom`, `CasinoHud` and `CasinoSlots` with what they import and the canvas runtime (`claude-design` skill, Board pictures). Render `Room concept` (`near` = Nothing, Slot machine, Blackjack table; no other players; 1280 × 720, and 390 × 844 with `phone`), `HUD (shared)` (1280 × 72, with and without `reconnecting`) and `Slots panel` (backdrop Room, 1280 × 720). Keep the board files with the pictures: they hold the room's numbers and bitmaps. Write the folder's path in the Status line; the implementer's and reviewer's briefs carry it. If a picture cannot be made, say so to the user before building.
+- [x] Copy into a scratchpad folder the boards `CasinoRoom`, `CasinoHud` and `CasinoSlots` with what they import and the canvas runtime (`claude-design` skill, Board pictures). Render `Room concept` (`near` = Nothing, Slot machine, Blackjack table; no other players; 1280 × 720, and 390 × 844 with `phone`), `HUD (shared)` (1280 × 72, with and without `reconnecting`) and `Slots panel` (backdrop Room, 1280 × 720). Keep the board files with the pictures: they hold the room's numbers and bitmaps. Write the folder's path in the Status line; the implementer's and reviewer's briefs carry it. If a picture cannot be made, say so to the user before building.
 
 Visible after: nothing.
 Needs you: nothing.
