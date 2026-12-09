@@ -51,6 +51,10 @@ public enum ImageSpamRuleKind
     Mixed,
     /// <summary>Images edited into a short message soon after it was posted: no channel count needed.</summary>
     QuickEdit,
+    /// <summary>An image post or edit in the chat of a voice channel with no human connected and no one else talking: no channel count needed.</summary>
+    VoiceEmptyQuiet,
+    /// <summary>Images edited into a message in a voice channel's chat soon after posting it: no channel count needed.</summary>
+    VoiceQuickEdit,
 }
 
 /// <summary>
@@ -63,6 +67,8 @@ public sealed record ImageSpamRule(ImageSpamRuleKind Kind, int ImageCount, int C
     {
         ImageSpamRuleKind.ExactCount => $"exactly {ImageCount} image{(ImageCount == 1 ? "" : "s")} in {Channels} channels",
         ImageSpamRuleKind.QuickEdit => $"images edited into a short message within {Seconds} seconds of posting it",
+        ImageSpamRuleKind.VoiceEmptyQuiet => "images in the chat of an empty, quiet voice channel",
+        ImageSpamRuleKind.VoiceQuickEdit => "images edited into a message in a voice channel's chat",
         _ => $"image posts in {Channels} different channels",
     };
 }

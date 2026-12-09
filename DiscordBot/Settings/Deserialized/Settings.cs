@@ -119,6 +119,10 @@ public class BotSettings
                 warnings.Add("ImageSpamGuard.EditedImages.QuickEditSeconds is negative; the quick-edit trigger is off (use 0 to turn it off)");
             if (ImageSpamGuard.EditedImages is { Enabled: true, MaxOriginalTextLength: < 0 })
                 warnings.Add("ImageSpamGuard.EditedImages.MaxOriginalTextLength is negative; no message counts as short");
+            if (ImageSpamGuard.VoiceChannels is { Enabled: true, QuietMinutes: < 1 })
+                warnings.Add("ImageSpamGuard.VoiceChannels.QuietMinutes must be at least 1");
+            if (ImageSpamGuard.VoiceChannels is { Enabled: true, ConnectedQuickEditSeconds: < 0 })
+                warnings.Add("ImageSpamGuard.VoiceChannels.ConnectedQuickEditSeconds is negative; the connected quick-edit trigger is off (use 0 to turn it off)");
         }
 
         if (AuditLog.EffectiveCommandCleanupBots.Any(bot => string.IsNullOrWhiteSpace(bot.Prefix) || bot.BotId == 0))
@@ -262,6 +266,26 @@ public class ImageSpamGuardSettings
     public int TimeoutHours { get; set; } = 24;
     /// <summary>Images added to a message by editing it (scammers post a short message, then edit the images in).</summary>
     public ImageSpamEditSettings EditedImages { get; set; } = new();
+    /// <summary>Images in the text chat of a voice or stage channel, where scam accounts post when nobody is around.</summary>
+    public ImageSpamVoiceSettings VoiceChannels { get; set; } = new();
+}
+
+/// <summary>
+/// Rules for the text chat of voice and stage channels. An image post or an image edit triggers at once when no human is
+/// connected and nobody else has talked there recently; a quick image edit triggers at once (see <see cref="ConnectedQuickEditSeconds"/>).
+/// Edits are only seen while <see cref="ImageSpamEditSettings.Enabled"/> is on.
+/// </summary>
+public class ImageSpamVoiceSettings
+{
+    /// <summary>Turns the voice chat rules off. The normal rules still apply to these chats.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>The chat counts as quiet when no other non-bot member posted in it within this many minutes before the message.</summary>
+    public int QuietMinutes { get; set; } = 10;
+    /// <summary>
+    /// With humans connected, images edited into a message within this many seconds of posting it trigger at once.
+    /// 0 turns off only this case. Empty chats use <see cref="ImageSpamEditSettings.QuickEditSeconds"/> instead.
+    /// </summary>
+    public int ConnectedQuickEditSeconds { get; set; } = 10;
 }
 
 /// <summary>

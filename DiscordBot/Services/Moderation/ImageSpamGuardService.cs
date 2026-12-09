@@ -17,6 +17,8 @@ public class ImageSpamGuardService
 {
     private const string ServiceName = "ImageSpamGuard";
     private const string AuditLogReason = "Malicious activity detected";
+    private const int QuietFetchLimit = 20;
+    private static readonly TimeSpan QuietFetchTimeout = TimeSpan.FromSeconds(5);
 
     private readonly DiscordSocketClient _client;
     private readonly ILoggingService _loggingService;
@@ -24,6 +26,7 @@ public class ImageSpamGuardService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ImageSpamGuardSettings _guardSettings;
     private readonly ImageSpamEditSettings _editSettings;
+    private readonly ImageSpamVoiceSettings _voiceSettings;
     private readonly ulong _moderatorRoleId;
     private readonly ImageSpamAlertService _alerts;
     private readonly ImageSpamTracker _tracker;
@@ -38,6 +41,7 @@ public class ImageSpamGuardService
         _alerts = alerts;
         _guardSettings = settings.ImageSpamGuard;
         _editSettings = _guardSettings.EditedImages ?? new ImageSpamEditSettings();
+        _voiceSettings = _guardSettings.VoiceChannels ?? new ImageSpamVoiceSettings();
         _moderatorRoleId = settings.Roles.Moderator;
         _tracker = new ImageSpamTracker(TimeSpan.FromMinutes(Math.Max(1, _guardSettings.WindowMinutes)), ImageSpamThresholds.From(_guardSettings));
 
@@ -72,7 +76,7 @@ public class ImageSpamGuardService
 
         var text = string.IsNullOrWhiteSpace(message.Content) ? forwarded?.Content ?? string.Empty : message.Content;
         var hit = new ImageSpamHit(message.Channel.Id, message.Id, DateTimeOffset.UtcNow, text, shapes.Select(s => s.Filename).ToList(), imageCount);
-        Track(member, hit, attachments, ImmediateRule(ImageSpamEditKind.None));
+        Dispatch(member, userMessage, hit, attachments, ImageSpamEditKind.None, null);
         return Task.CompletedTask;
     }
 
@@ -83,7 +87,7 @@ public class ImageSpamGuardService
     /// </summary>
     private Task MessageUpdated(Cacheable<IMessage, ulong> before, SocketMessage after, ISocketMessageChannel channel)
     {
-        if (!before.HasValue || after is not SocketUserMessage || after.Author.IsUserBotOrWebhook())
+        if (!before.HasValue || after is not SocketUserMessage afterMessage || after.Author.IsUserBotOrWebhook())
             return Task.CompletedTask;
         if (after.Channel is not SocketGuildChannel || after.Author is not SocketGuildUser member || IsExempt(member))
             return Task.CompletedTask;
@@ -98,7 +102,9 @@ public class ImageSpamGuardService
         var shapes = after.Attachments.Select(a => new AttachmentShape(a.Filename, a.ContentType)).ToList();
         var hit = new ImageSpamHit(after.Channel.Id, after.Id, DateTimeOffset.UtcNow, after.Content ?? string.Empty,
             shapes.Select(s => s.Filename).ToList(), ImageSpamShape.ImageCount(shapes, null), AddedByEdit: true);
-        Track(member, hit, after.Attachments, ImmediateRule(kind));
+        // Classify returned a kind, so the message has an edit timestamp.
+        var editDelay = (after.EditedTimestamp ?? after.Timestamp) - after.Timestamp;
+        Dispatch(member, afterMessage, hit, after.Attachments, kind, editDelay);
         return Task.CompletedTask;
     }
 
@@ -106,14 +112,63 @@ public class ImageSpamGuardService
         new(attachments.Select(a => a.Id).ToList(), attachments.Select(a => new AttachmentShape(a.Filename, a.ContentType)).ToList(), content ?? string.Empty);
 
     /// <summary>
-    /// The rule that triggers this message at once, whatever the channel counts, or null to count it like any image post.
-    /// This is the hook for rules that need more than the message's own shape (the voice chat rules).
+    /// Picks how a counted image message is handled: the quick-edit rule and the voice chat rules trigger at once, everything
+    /// else is counted by the normal rules. The hit is recorded exactly once on every path.
     /// </summary>
-    private ImageSpamRule? ImmediateRule(ImageSpamEditKind edit)
+    /// <param name="editDelay">Edited minus posted time for an edit, or null for a new post.</param>
+    private void Dispatch(SocketGuildUser member, SocketUserMessage message, ImageSpamHit hit, IReadOnlyCollection<IAttachment> attachments,
+        ImageSpamEditKind edit, TimeSpan? editDelay)
     {
         if (edit == ImageSpamEditKind.QuickEdit)
-            return new ImageSpamRule(ImageSpamRuleKind.QuickEdit, 0, 0, _editSettings.QuickEditSeconds);
-        return null;
+        {
+            Track(member, hit, attachments, new ImageSpamRule(ImageSpamRuleKind.QuickEdit, 0, 0, _editSettings.QuickEditSeconds));
+            return;
+        }
+
+        if (message.Channel is SocketVoiceChannel voiceChannel)
+        {
+            var humansConnected = voiceChannel.ConnectedUsers.Any(u => !u.IsBot);
+            switch (ImageSpamVoice.Decide(editDelay, humansConnected, _voiceSettings, _editSettings))
+            {
+                case ImageSpamVoiceStep.QuickEdit:
+                    var seconds = humansConnected ? _voiceSettings.ConnectedQuickEditSeconds : _editSettings.QuickEditSeconds;
+                    Track(member, hit, attachments, new ImageSpamRule(ImageSpamRuleKind.VoiceQuickEdit, 0, 0, seconds));
+                    return;
+                case ImageSpamVoiceStep.CheckQuiet:
+                    // The history fetch is a REST call: keep it off the gateway handler.
+                    TrackAfterQuietCheck(member, voiceChannel, message, hit, attachments).SafeFireAndForget(ServiceName);
+                    return;
+            }
+        }
+
+        Track(member, hit, attachments, null);
+    }
+
+    private async Task TrackAfterQuietCheck(SocketGuildUser member, SocketVoiceChannel channel, SocketUserMessage message, ImageSpamHit hit,
+        IReadOnlyCollection<IAttachment> attachments)
+    {
+        var quiet = await IsChatQuiet(channel, message, member.Id);
+        var rule = quiet ? new ImageSpamRule(ImageSpamRuleKind.VoiceEmptyQuiet, 0, 0) : null;
+        Track(member, hit, attachments, rule);
+    }
+
+    /// <summary>Whether nobody else talked in the chat before the message. A failed or slow fetch counts as not quiet.</summary>
+    private async Task<bool> IsChatQuiet(SocketVoiceChannel channel, SocketUserMessage message, ulong posterId)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(QuietFetchTimeout);
+            var earlier = await ((IMessageChannel)channel).GetMessagesAsync(message.Id, Direction.Before, QuietFetchLimit, CacheMode.AllowDownload,
+                new RequestOptions { CancelToken = cts.Token }).FlattenAsync();
+            var rows = earlier.Select(m => new ImageSpamChatMessage(m.Author.Id, m.Author.IsUserBotOrWebhook(), m.Timestamp)).ToList();
+            return ImageSpamVoice.IsQuiet(rows, posterId, message.Timestamp, _voiceSettings.QuietMinutes);
+        }
+        catch (Exception e) when (e is HttpException or OperationCanceledException or TimeoutException)
+        {
+            LoggingService.LogToConsole($"[{ServiceName}] Quiet check for voice channel {channel.Id} failed ({e.GetType().Name}): counting it as not quiet.",
+                ExtendedLogSeverity.Warning);
+            return false;
+        }
     }
 
     private void Track(SocketGuildUser member, ImageSpamHit hit, IReadOnlyCollection<IAttachment> attachments, ImageSpamRule? immediateRule)

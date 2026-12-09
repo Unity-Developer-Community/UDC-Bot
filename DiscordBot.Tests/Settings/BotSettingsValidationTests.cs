@@ -159,6 +159,62 @@ public class BotSettingsValidationTests
         Assert.Equal((true, 6), (settings.ImageSpamGuard.Mixed.Enabled, settings.ImageSpamGuard.Mixed.Channels));
         Assert.Equal(15, settings.ImageSpamGuard.WindowMinutes);
         Assert.Equal(24, settings.ImageSpamGuard.TimeoutHours);
+        Assert.Equal((true, 60, 10), (settings.ImageSpamGuard.EditedImages.Enabled, settings.ImageSpamGuard.EditedImages.QuickEditSeconds,
+            settings.ImageSpamGuard.EditedImages.MaxOriginalTextLength));
+        Assert.Equal((true, 10, 10), (settings.ImageSpamGuard.VoiceChannels.Enabled, settings.ImageSpamGuard.VoiceChannels.QuietMinutes,
+            settings.ImageSpamGuard.VoiceChannels.ConnectedQuickEditSeconds));
+    }
+
+    [Theory]
+    [InlineData(-1, 10, "EditedImages.QuickEditSeconds")]
+    [InlineData(60, -1, "EditedImages.MaxOriginalTextLength")]
+    public void ImageSpamGuard_NegativeEditValues_Warning(int quickEditSeconds, int maxOriginalTextLength, string expected)
+    {
+        var settings = CreateValid();
+        settings.ImageSpamGuard = new ImageSpamGuardSettings
+        {
+            Enabled = true,
+            EditedImages = new ImageSpamEditSettings { QuickEditSeconds = quickEditSeconds, MaxOriginalTextLength = maxOriginalTextLength }
+        };
+        var (_, warnings) = settings.Validate();
+        Assert.Contains(warnings, w => w.Contains($"ImageSpamGuard.{expected}"));
+
+        settings.ImageSpamGuard.EditedImages.Enabled = false;
+        (_, warnings) = settings.Validate();
+        Assert.DoesNotContain(warnings, w => w.Contains("ImageSpamGuard.EditedImages"));
+    }
+
+    [Theory]
+    [InlineData(0, 10, "VoiceChannels.QuietMinutes")]
+    [InlineData(10, -1, "VoiceChannels.ConnectedQuickEditSeconds")]
+    public void ImageSpamGuard_InvalidVoiceValues_Warning(int quietMinutes, int connectedQuickEditSeconds, string expected)
+    {
+        var settings = CreateValid();
+        settings.ImageSpamGuard = new ImageSpamGuardSettings
+        {
+            Enabled = true,
+            VoiceChannels = new ImageSpamVoiceSettings { QuietMinutes = quietMinutes, ConnectedQuickEditSeconds = connectedQuickEditSeconds }
+        };
+        var (_, warnings) = settings.Validate();
+        Assert.Contains(warnings, w => w.Contains($"ImageSpamGuard.{expected}"));
+
+        settings.ImageSpamGuard.VoiceChannels.Enabled = false;
+        (_, warnings) = settings.Validate();
+        Assert.DoesNotContain(warnings, w => w.Contains("ImageSpamGuard.VoiceChannels"));
+    }
+
+    [Fact]
+    public void ImageSpamGuard_ZeroSecondSwitches_NoWarning()
+    {
+        var settings = CreateValid();
+        settings.ImageSpamGuard = new ImageSpamGuardSettings
+        {
+            Enabled = true,
+            EditedImages = new ImageSpamEditSettings { QuickEditSeconds = 0 },
+            VoiceChannels = new ImageSpamVoiceSettings { ConnectedQuickEditSeconds = 0 }
+        };
+        var (_, warnings) = settings.Validate();
+        Assert.DoesNotContain(warnings, w => w.Contains("ImageSpamGuard"));
     }
 
     [Theory]
