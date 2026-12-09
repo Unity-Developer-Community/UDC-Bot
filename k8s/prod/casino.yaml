@@ -139,7 +139,7 @@ spec:
                 - ALL
       containers:
         - name: casino
-          image: ghcr.io/unity-developer-community/udc-casino:c0a3402
+          image: ghcr.io/unity-developer-community/udc-casino:1e2150d
           ports:
             - containerPort: 8080
               protocol: TCP
