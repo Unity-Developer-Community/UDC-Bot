@@ -23,14 +23,14 @@ public class ImageSpamAlertTests
         });
 
     [Theory]
-    [InlineData(ImageSpamAlertAction.Ban, "🔨 Ban by <@42>")]
-    [InlineData(ImageSpamAlertAction.Unmute, "✅ False positive by <@42>")]
-    [InlineData(ImageSpamAlertAction.Ignore, "👀 Ignore by <@42>")]
+    [InlineData(ImageSpamAlertAction.Ban, "🔨 Marked banned by <@42>")]
+    [InlineData(ImageSpamAlertAction.Unmute, "✅ Marked false positive (unmuted) by <@42>")]
+    [InlineData(ImageSpamAlertAction.Ignore, "👀 Marked ignored by <@42>")]
     public void ClosedLine_NamesWhoDidWhat(ImageSpamAlertAction action, string expected)
     {
-        var line = AuditLogCards.ImageSpamClosedLine(action, 42, "banned", Now);
+        var line = AuditLogCards.ImageSpamClosedLine(action, 42, Now);
 
-        Assert.Equal($"-# {expected} · banned · <t:{Now.ToUnixTimeSeconds()}:f>", line);
+        Assert.Equal($"-# {expected} · <t:{Now.ToUnixTimeSeconds()}:f>", line);
     }
 
     [Fact]
@@ -62,20 +62,25 @@ public class ImageSpamAlertTests
         Assert.False(ImageSpamAlertService.HasAlertButtons(closed.Components));
     }
 
-    [Fact]
-    public void ResultText_ReportsEachOutcome()
+    [Theory]
+    [InlineData("imgspam:ignore:42", ImageSpamAlertAction.Ignore)]
+    [InlineData("imgspam:ban:42", ImageSpamAlertAction.Ban)]
+    [InlineData("imgspam:unmute:42", ImageSpamAlertAction.Unmute)]
+    public void TryParse_StillReadsTheCustomIdsOfCardsPostedBefore(string customId, ImageSpamAlertAction expected)
     {
-        var until = Now.AddHours(20);
-
-        Assert.Equal("banned", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Ban, false, null, Now));
-        Assert.Equal("banned", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Ban, true, null, Now));
-        Assert.Equal("timeout removed", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Unmute, false, null, Now));
-        Assert.Equal("member has left the server", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Unmute, true, null, Now));
-        Assert.Equal("member has left the server", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Ignore, true, null, Now));
-        Assert.Equal($"left timed out until <t:{until.ToUnixTimeSeconds()}:f>", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Ignore, false, until, Now));
-        Assert.Equal("member is not timed out", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Ignore, false, Now.AddHours(-1), Now));
-        Assert.Equal("member is not timed out", ImageSpamAlertService.ResultText(ImageSpamAlertAction.Ignore, false, null, Now));
+        Assert.True(ImageSpamAlertIds.TryParse(customId, out var action, out var userId));
+        Assert.Equal(expected, action);
+        Assert.Equal(42UL, userId);
+        Assert.Equal(customId, ImageSpamAlertIds.Build(action, userId));
     }
+
+    [Theory]
+    [InlineData("imgspam:kick:42")]
+    [InlineData("imgspam:ban:0")]
+    [InlineData("imgspam:ban")]
+    [InlineData(null)]
+    public void TryParse_RejectsUnknownIds(string? customId) =>
+        Assert.False(ImageSpamAlertIds.TryParse(customId, out _, out _));
 
     [Fact]
     public void MayAct_NeedsAdministratorOrTheModeratorRole()

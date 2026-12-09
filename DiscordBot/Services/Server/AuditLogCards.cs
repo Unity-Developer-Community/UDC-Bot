@@ -451,7 +451,7 @@ public static class AuditLogCards
         return card
             .WithFooter($"Message IDs: {string.Join(", ", report.Messages.Select(m => m.MessageId))} · {Timestamp(at)} · " +
                         (report.AlertPosted
-                            ? "If this was a false positive, use the False positive button on the AutoMod alert, or remove the timeout from the member's profile"
+                            ? "If this was a false positive, remove the timeout from the member's profile, then mark it on the AutoMod alert"
                             : "If this was a false positive, remove the timeout from the member's profile"))
             .Build();
 
@@ -469,7 +469,7 @@ public static class AuditLogCards
         string? ReportUrl,
         IReadOnlyList<string> HistoryLines);
 
-    /// <summary>The AutoMod alert: who, why, their earlier messages, and the three moderator buttons.</summary>
+    /// <summary>The AutoMod alert: who, why, their earlier messages, and three buttons for a moderator to mark what they did.</summary>
     public static MessageComponent ImageSpamAlertCard(ImageSpamAlert alert)
     {
         var who = alert.JoinedAt is { } joined
@@ -485,22 +485,30 @@ public static class AuditLogCards
             .AddSeparator()
             .AddLines(alert.HistoryLines)
             .AddActionRow(new ActionRowBuilder()
-                .WithButton("Ignore", ImageSpamAlertIds.Build(ImageSpamAlertAction.Ignore, alert.User.Id), ButtonStyle.Secondary)
-                .WithButton("Ban", ImageSpamAlertIds.Build(ImageSpamAlertAction.Ban, alert.User.Id), ButtonStyle.Danger)
-                .WithButton("False positive", ImageSpamAlertIds.Build(ImageSpamAlertAction.Unmute, alert.User.Id), ButtonStyle.Success))
+                .WithButton("Ignored", ImageSpamAlertIds.Build(ImageSpamAlertAction.Ignore, alert.User.Id), ButtonStyle.Secondary)
+                .WithButton("Banned", ImageSpamAlertIds.Build(ImageSpamAlertAction.Ban, alert.User.Id), ButtonStyle.Danger)
+                .WithButton("Unmuted (false positive)", ImageSpamAlertIds.Build(ImageSpamAlertAction.Unmute, alert.User.Id), ButtonStyle.Success))
             .Build();
     }
 
-    /// <summary>The line that closes an alert: who clicked what and how it went, e.g. <c>-# 🔨 Ban by @mod · banned · time</c>.</summary>
-    public static string ImageSpamClosedLine(ImageSpamAlertAction action, ulong clickerId, string result, DateTimeOffset at)
+    /// <summary>What a moderator marked on the alert, as the closed line and the private follow-up word it.</summary>
+    public static string ImageSpamMarkLabel(ImageSpamAlertAction action) => action switch
     {
-        var (emoji, name) = action switch
+        ImageSpamAlertAction.Ban => "banned",
+        ImageSpamAlertAction.Unmute => "false positive (unmuted)",
+        _ => "ignored",
+    };
+
+    /// <summary>The line that closes an alert: who marked what, e.g. <c>-# 🔨 Marked banned by @mod · time</c>.</summary>
+    public static string ImageSpamClosedLine(ImageSpamAlertAction action, ulong clickerId, DateTimeOffset at)
+    {
+        var emoji = action switch
         {
-            ImageSpamAlertAction.Ban => ("🔨", "Ban"),
-            ImageSpamAlertAction.Unmute => ("✅", "False positive"),
-            _ => ("👀", "Ignore"),
+            ImageSpamAlertAction.Ban => "🔨",
+            ImageSpamAlertAction.Unmute => "✅",
+            _ => "👀",
         };
-        return $"-# {emoji} {name} by <@{clickerId}> · {result} · {Timestamp(at)}";
+        return $"-# {emoji} Marked {ImageSpamMarkLabel(action)} by <@{clickerId}> · {Timestamp(at)}";
     }
 
     /// <summary>

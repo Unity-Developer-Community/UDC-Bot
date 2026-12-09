@@ -16,7 +16,7 @@ namespace DiscordBot.Services.Moderation;
 public class ImageSpamGuardService
 {
     private const string ServiceName = "ImageSpamGuard";
-    private const string AuditLogReason = "Image spam guard: image posts across several channels";
+    private const string AuditLogReason = "Malicious activity detected";
 
     private readonly DiscordSocketClient _client;
     private readonly ILoggingService _loggingService;

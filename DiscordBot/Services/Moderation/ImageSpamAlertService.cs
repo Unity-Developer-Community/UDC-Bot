@@ -7,11 +7,11 @@ namespace DiscordBot.Services.Moderation;
 
 public enum ImageSpamAlertAction
 {
-    /// <summary>Leave the timeout to run.</summary>
+    /// <summary>Marks the alert ignored: the timeout was left to run.</summary>
     Ignore,
-    /// <summary>Ban the member now.</summary>
+    /// <summary>Marks the member banned (the moderator banned them by hand).</summary>
     Ban,
-    /// <summary>Remove the timeout: the guard was wrong.</summary>
+    /// <summary>Marks a false positive (the moderator removed the timeout by hand).</summary>
     Unmute,
 }
 
@@ -52,7 +52,8 @@ public static class ImageSpamAlertIds
 
 /// <summary>
 /// The AutoMod side of the image spam guard: looks up the member's earlier messages with Discord's message
-/// search (live, nothing is stored) and posts the alert card with the moderator buttons.
+/// search (live, nothing is stored) and posts the alert card. Its buttons only record what a moderator did by
+/// hand; they never ban or unmute.
 /// </summary>
 public class ImageSpamAlertService
 {
@@ -184,21 +185,12 @@ public class ImageSpamAlertService
             _ => false,
         });
 
-    /// <summary>What the closed card says happened.</summary>
-    public static string ResultText(ImageSpamAlertAction action, bool memberLeft, DateTimeOffset? timedOutUntil, DateTimeOffset now) =>
-        action switch
-        {
-            ImageSpamAlertAction.Ban => "banned",
-            _ when memberLeft => "member has left the server",
-            ImageSpamAlertAction.Unmute => "timeout removed",
-            _ => timedOutUntil is { } until && until > now ? $"left timed out until {AuditLogCards.Timestamp(until)}" : "member is not timed out",
-        };
-
     /// <summary>
-    /// Runs a button on an alert. On success the result holds the closed card to put on the alert message; on
-    /// failure it holds the error for the moderator, and the buttons stay.
+    /// Runs a button on an alert: checks the clicker and claims the card. On success the result holds the closed
+    /// card to put on the alert message; on failure it holds the error for the moderator, and the buttons stay.
+    /// Nothing is sent to Discord besides the card edit the caller makes.
     /// </summary>
-    public async Task<ImageSpamAlertOutcome> HandleAsync(ImageSpamAlertAction action, ulong userId, IGuildUser clicker, IUserMessage message)
+    public ImageSpamAlertOutcome Handle(ImageSpamAlertAction action, ulong userId, IGuildUser clicker, IUserMessage message)
     {
         if (!MayAct(clicker.GuildPermissions.Administrator, clicker.RoleIds, _moderatorRoleId))
             return ImageSpamAlertOutcome.Failed("Only moderators can use these buttons.");
@@ -215,25 +207,13 @@ public class ImageSpamAlertService
         var handled = false;
         try
         {
-            var guild = _client.GetGuild(clicker.GuildId);
-            if (guild == null)
-                return ImageSpamAlertOutcome.Failed("I couldn't find the server.");
-
-            var result = await Execute(action, userId, guild, clicker);
-            if (result.Error != null)
-                return ImageSpamAlertOutcome.Failed(result.Error);
-
-            LoggingService.LogToConsole($"[{ServiceName}] {action} on {userId} by {clicker.Id}: {result.Text}", ExtendedLogSeverity.Info);
-            var now = DateTimeOffset.UtcNow;
-            var line = AuditLogCards.ImageSpamClosedLine(action, clicker.Id, result.Text!, now);
+            var label = AuditLogCards.ImageSpamMarkLabel(action);
+            LoggingService.LogToConsole($"[{ServiceName}] Marked {label} on {userId} by {clicker.Id}", ExtendedLogSeverity.Info);
+            var line = AuditLogCards.ImageSpamClosedLine(action, clicker.Id, DateTimeOffset.UtcNow);
+            var card = AuditLogCards.ImageSpamClosedCard(message.Components, line);
             handled = true;
             _claimed.MarkHandled(message.Id);
-            return ImageSpamAlertOutcome.Closed(AuditLogCards.ImageSpamClosedCard(message.Components, line), result.Text!);
-        }
-        catch (HttpException e)
-        {
-            LoggingService.LogToConsole($"[{ServiceName}] {action} on {userId} failed: {(int)e.HttpCode} {e.Reason}".TrimEnd(), ExtendedLogSeverity.Warning);
-            return ImageSpamAlertOutcome.Failed($"Discord refused: {(int)e.HttpCode} {e.Reason}".TrimEnd());
+            return ImageSpamAlertOutcome.Closed(card, label);
         }
         catch (Exception e)
         {
@@ -242,55 +222,16 @@ public class ImageSpamAlertService
         }
         finally
         {
-            // A failed action frees the alert for another try; a handled one stays claimed.
+            // A failed attempt frees the alert for another try; a handled one stays claimed.
             if (!handled)
                 _claimed.Release(message.Id);
         }
     }
-
-    private async Task<(string? Text, string? Error)> Execute(ImageSpamAlertAction action, ulong userId, SocketGuild guild, IGuildUser clicker)
-    {
-        var self = guild.CurrentUser;
-        var member = await FindMember(guild, userId);
-        var now = DateTimeOffset.UtcNow;
-
-        switch (action)
-        {
-            case ImageSpamAlertAction.Ignore:
-                return (ResultText(action, member == null, member?.TimedOutUntil, now), null);
-
-            case ImageSpamAlertAction.Ban:
-                if (!self.GuildPermissions.BanMembers)
-                    return (null, "I'm missing the Ban Members permission.");
-                if (member != null && member.Hierarchy >= self.Hierarchy)
-                    return (null, "The member's top role is not below mine.");
-                // Deletes none of their messages: the guard already removed the spam.
-                await guild.AddBanAsync(userId, 0, $"Image spam guard: banned by {clicker.Username} from the AutoMod alert");
-                return (ResultText(action, member == null, null, now), null);
-
-            case ImageSpamAlertAction.Unmute:
-                if (member == null)
-                    return (ResultText(action, true, null, now), null);
-                if (!self.GuildPermissions.ModerateMembers)
-                    return (null, "I'm missing the Moderate Members permission.");
-                if (member.Hierarchy >= self.Hierarchy)
-                    return (null, "The member's top role is not below mine.");
-                await member.RemoveTimeOutAsync(new RequestOptions { AuditLogReason = $"Image spam guard: false positive, marked by {clicker.Username}" });
-                return (ResultText(action, false, null, now), null);
-
-            default:
-                return (null, "Unknown action.");
-        }
-    }
-
-    /// <summary>The member, or null when they have left (or were never in) the server.</summary>
-    private async Task<IGuildUser?> FindMember(SocketGuild guild, ulong userId) =>
-        guild.GetUser(userId) ?? (IGuildUser?)await _client.Rest.GetGuildUserAsync(guild.Id, userId);
 }
 
 /// <summary>
-/// The result of a button: the closed card to show and what happened (<see cref="ResultText"/>), or an error for the
-/// moderator.
+/// The result of a button: the closed card to show and what the moderator marked (<see cref="ResultText"/>), or an
+/// error for the moderator.
 /// </summary>
 public sealed record ImageSpamAlertOutcome(MessageComponent? ClosedCard, string? Error, string? ResultText = null)
 {
