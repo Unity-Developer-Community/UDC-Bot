@@ -8,7 +8,7 @@ public class ImageSpamAlertInteractiveModule : InteractionModuleBase
 {
     public ImageSpamAlertService AlertService { get; set; } = null!;
 
-    /// <summary>The Ignore, Ban and False positive buttons of the AutoMod image spam alert.</summary>
+    /// <summary>The Ignored, Banned and Unmuted (false positive) buttons, which only record what a moderator did by hand, of the AutoMod image spam alert.</summary>
     [ComponentInteraction(ImageSpamAlertIds.Prefix + ":*:*")]
     public async Task Act()
     {
@@ -24,9 +24,9 @@ public class ImageSpamAlertInteractiveModule : InteractionModuleBase
             return;
         }
 
-        // Acknowledge within 3 seconds: the ban or timeout call can take longer.
+        // Acknowledge right away; the card edit below follows up on the deferred response.
         await DeferAsync();
-        var outcome = await AlertService.HandleAsync(action, userId, clicker, component.Message);
+        var outcome = AlertService.Handle(action, userId, clicker, component.Message);
         if (outcome.ClosedCard != null)
         {
             try
@@ -40,10 +40,10 @@ public class ImageSpamAlertInteractiveModule : InteractionModuleBase
             }
             catch (Exception e)
             {
-                // The action went through and the alert stays claimed, so say so rather than leave the moderator guessing.
+                // The alert stays marked as handled, so say so rather than leave the moderator guessing.
                 LoggingService.LogToConsole($"[ImageSpamAlert] Couldn't update the alert card: {e}", ExtendedLogSeverity.Warning);
                 var reason = e is HttpException http ? $"{(int)http.HttpCode} {http.Reason}".TrimEnd() : e.Message;
-                await FollowupAsync($"Done ({outcome.ResultText}), but I couldn't update the card: {reason}", ephemeral: true,
+                await FollowupAsync($"Marked ({outcome.ResultText}), but I couldn't update the card: {reason}", ephemeral: true,
                     allowedMentions: AllowedMentions.None);
             }
         }

@@ -46,6 +46,7 @@ public class Program
                            | GatewayIntents.GuildMessages
                            | GatewayIntents.GuildMessageReactions
                            | GatewayIntents.DirectMessages
+                           | GatewayIntents.GuildVoiceStates
                            | GatewayIntents.MessageContent,
         });
         _client.Log += LoggingService.DiscordNetLogger;

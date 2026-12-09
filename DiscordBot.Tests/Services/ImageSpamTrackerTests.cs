@@ -289,6 +289,52 @@ public class ImageSpamTrackerTests
     }
 
     [Fact]
+    public void RecordedAgain_ReplacesTheEarlierHitAndDoesNotCountASecondChannel()
+    {
+        var tracker = Tracker(new ImageSpamThresholds(0, 2, 0, 0));
+        tracker.Record(7, Hit(1, Start, channelId: 10, images: 4));
+        // The same message edited to add more images: one channel, one hit.
+        var again = tracker.Record(7, Hit(1, Start.AddMinutes(1), channelId: 10, images: 4) with { AddedByEdit = true });
+        Assert.Equal(ImageSpamOutcome.Recorded, again.Outcome);
+
+        var result = tracker.Record(7, Hit(2, Start.AddMinutes(2), channelId: 20, images: 4));
+
+        Assert.Equal(ImageSpamOutcome.Triggered, result.Outcome);
+        Assert.Equal([1UL, 2UL], result.Hits.Select(h => h.MessageId));
+        Assert.True(result.Hits[0].AddedByEdit);
+    }
+
+    [Fact]
+    public void Trigger_ReturnsRememberedHitsPlusTheNewOneThenAlreadyActioned()
+    {
+        var tracker = Tracker();
+        tracker.Record(7, Hit(1, Start, channelId: 10, images: 1));
+        var rule = new ImageSpamRule(ImageSpamRuleKind.QuickEdit, 0, 0, 60);
+
+        var result = tracker.Trigger(7, Hit(2, Start.AddSeconds(30), channelId: 20, images: 2), rule);
+
+        Assert.Equal(ImageSpamOutcome.Triggered, result.Outcome);
+        Assert.Equal([1UL, 2UL], result.Hits.Select(h => h.MessageId));
+        Assert.Equal(rule, result.Rule);
+        Assert.Equal("images edited into a short message within 60 seconds of posting it", rule.Description);
+
+        var next = tracker.Trigger(7, Hit(3, Start.AddMinutes(1)), rule);
+        Assert.Equal(ImageSpamOutcome.AlreadyActioned, next.Outcome);
+        Assert.Equal([3UL], next.Hits.Select(h => h.MessageId));
+        Assert.Equal(ImageSpamOutcome.AlreadyActioned, tracker.Record(7, Hit(4, Start.AddMinutes(2))).Outcome);
+    }
+
+    [Fact]
+    public void Trigger_AfterTheWindow_TriggersAgain()
+    {
+        var tracker = Tracker();
+        var rule = new ImageSpamRule(ImageSpamRuleKind.QuickEdit, 0, 0, 60);
+        tracker.Trigger(7, Hit(1, Start), rule);
+
+        Assert.Equal(ImageSpamOutcome.Triggered, tracker.Trigger(7, Hit(2, Start + Window), rule).Outcome);
+    }
+
+    [Fact]
     public void Registry_ContainsUntilExpiry()
     {
         var registry = new BotDeletionRegistry();

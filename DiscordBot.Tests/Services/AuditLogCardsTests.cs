@@ -226,14 +226,45 @@ public class AuditLogCardsTests
     }
 
     [Fact]
-    public void ImageSpamReportCard_WithAnAlert_PointsToTheFalsePositiveButtonOrTheProfile()
+    public void ImageSpamReportCard_WithAnAlert_PointsToTheProfileThenTheAlert()
     {
         var report = new AuditLogCards.ImageSpamReport(
             User, "rule", 15, [new AuditLogCards.SpamMessage(10, 1001, "", ["1.png"])], 1, [], "✅ 24 hours", [], null, AlertPosted: true);
 
         var text = Text(AuditLogCards.ImageSpamReportCard(report, Now));
 
-        Assert.Contains("use the False positive button on the AutoMod alert, or remove the timeout from the member's profile", text);
+        Assert.Contains("remove the timeout from the member's profile, then mark it on the AutoMod alert", text);
+        Assert.DoesNotContain("button removes", text);
+    }
+
+    [Fact]
+    public void ImageSpamReportCard_MarksEditedInImagesAndSaysMessageForOne()
+    {
+        var report = new AuditLogCards.ImageSpamReport(
+            User, "images edited into a short message within 60 seconds of posting it", 15,
+            [new AuditLogCards.SpamMessage(10, 1001, "hi", ["1.png"], AddedByEdit: true)], 1, [], "✅ 24 hours", [], null);
+
+        var text = Text(AuditLogCards.ImageSpamReportCard(report, Now));
+
+        Assert.Contains("Posted 1 message within 15 minutes: images edited into a short message within 60 seconds of posting it.", text);
+        Assert.Contains("`1.png` · ✏️ added by edit", text);
+    }
+
+    [Fact]
+    public void ImageSpamReportCard_WithoutEdits_HasNoMarker()
+    {
+        var report = new AuditLogCards.ImageSpamReport(
+            User, "rule", 15, [new AuditLogCards.SpamMessage(10, 1001, "", ["1.png"])], 1, [], "✅ 24 hours", [], null);
+
+        Assert.DoesNotContain("added by edit", Text(AuditLogCards.ImageSpamReportCard(report, Now)));
+    }
+
+    [Fact]
+    public void ImageSpamAlertCard_SaysMessageForOne()
+    {
+        var alert = new AuditLogCards.ImageSpamAlert(User, null, Now.AddDays(-1), "rule", 1, 15, "✅ 24 hours", null, ["**Message history**"]);
+
+        Assert.Contains("Posted 1 message within 15 minutes: rule.", Text(AuditLogCards.ImageSpamAlertCard(alert)));
     }
 
     [Fact]
@@ -259,9 +290,9 @@ public class AuditLogCardsTests
         var container = card.Components.OfType<ContainerComponent>().Single();
         var buttons = container.Components.OfType<ActionRowComponent>().Single().Components.OfType<ButtonComponent>().ToList();
         Assert.Equal(
-            [("Ignore", "imgspam:ignore:123456789012345678", ButtonStyle.Secondary),
-             ("Ban", "imgspam:ban:123456789012345678", ButtonStyle.Danger),
-             ("False positive", "imgspam:unmute:123456789012345678", ButtonStyle.Success)],
+            [("Ignored", "imgspam:ignore:123456789012345678", ButtonStyle.Secondary),
+             ("Banned", "imgspam:ban:123456789012345678", ButtonStyle.Danger),
+             ("Unmuted (false positive)", "imgspam:unmute:123456789012345678", ButtonStyle.Success)],
             buttons.Select(b => (b.Label, b.CustomId, b.Style)));
     }
 
