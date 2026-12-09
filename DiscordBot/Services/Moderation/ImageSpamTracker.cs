@@ -2,8 +2,12 @@ using DiscordBot.Settings;
 
 namespace DiscordBot.Services.Moderation;
 
-/// <summary>A message whose attachments are all images. <paramref name="ImageCount"/> is how many it has.</summary>
-public sealed record ImageSpamHit(ulong ChannelId, ulong MessageId, DateTimeOffset At, string Text, IReadOnlyList<string> FileNames, int ImageCount);
+/// <summary>
+/// A message whose attachments are all images. <paramref name="ImageCount"/> is how many it has;
+/// <paramref name="AddedByEdit"/> is set when the images were added by editing the message.
+/// </summary>
+public sealed record ImageSpamHit(ulong ChannelId, ulong MessageId, DateTimeOffset At, string Text, IReadOnlyList<string> FileNames, int ImageCount,
+    bool AddedByEdit = false);
 
 public enum ImageSpamOutcome
 {
@@ -45,14 +49,22 @@ public enum ImageSpamRuleKind
     ExactCount,
     /// <summary>Image posts of any count, spread over enough channels.</summary>
     Mixed,
+    /// <summary>Images edited into a short message soon after it was posted: no channel count needed.</summary>
+    QuickEdit,
 }
 
-/// <summary>The rule that fired. <paramref name="ImageCount"/> is 0 for <see cref="ImageSpamRuleKind.Mixed"/>.</summary>
-public sealed record ImageSpamRule(ImageSpamRuleKind Kind, int ImageCount, int Channels)
+/// <summary>
+/// The rule that fired. <paramref name="ImageCount"/> is 0 for <see cref="ImageSpamRuleKind.Mixed"/>;
+/// <paramref name="Seconds"/> only applies to <see cref="ImageSpamRuleKind.QuickEdit"/>, where <paramref name="Channels"/> is 0.
+/// </summary>
+public sealed record ImageSpamRule(ImageSpamRuleKind Kind, int ImageCount, int Channels, int Seconds = 0)
 {
-    public string Description => Kind == ImageSpamRuleKind.ExactCount
-        ? $"exactly {ImageCount} image{(ImageCount == 1 ? "" : "s")} in {Channels} channels"
-        : $"image posts in {Channels} different channels";
+    public string Description => Kind switch
+    {
+        ImageSpamRuleKind.ExactCount => $"exactly {ImageCount} image{(ImageCount == 1 ? "" : "s")} in {Channels} channels",
+        ImageSpamRuleKind.QuickEdit => $"images edited into a short message within {Seconds} seconds of posting it",
+        _ => $"image posts in {Channels} different channels",
+    };
 }
 
 public sealed record ImageSpamResult(ImageSpamOutcome Outcome, IReadOnlyList<ImageSpamHit> Hits, ImageSpamRule? Rule = null);
@@ -88,7 +100,7 @@ public sealed class ImageSpamTracker
 
             if (!_hits.TryGetValue(userId, out var hits))
                 _hits[userId] = hits = [];
-            hits.Add(hit);
+            AddOrReplace(hits, hit);
 
             if (Evaluate(hits, hit) is not { } rule)
                 return new ImageSpamResult(ImageSpamOutcome.Recorded, [hit]);
@@ -97,6 +109,38 @@ public sealed class ImageSpamTracker
             _actionedUntil[userId] = hit.At + Window;
             return new ImageSpamResult(ImageSpamOutcome.Triggered, hits.ToList(), rule);
         }
+    }
+
+    /// <summary>
+    /// Triggers at once with <paramref name="rule"/>, whatever the channel counts: returns the remembered hits plus
+    /// <paramref name="hit"/> and starts the actioned window. Inside the window it returns <see cref="ImageSpamOutcome.AlreadyActioned"/>.
+    /// </summary>
+    public ImageSpamResult Trigger(ulong userId, ImageSpamHit hit, ImageSpamRule rule)
+    {
+        lock (_lock)
+        {
+            Prune(hit.At);
+
+            if (_actionedUntil.TryGetValue(userId, out var until) && hit.At < until)
+                return new ImageSpamResult(ImageSpamOutcome.AlreadyActioned, [hit]);
+
+            var hits = _hits.TryGetValue(userId, out var remembered) ? remembered : [];
+            AddOrReplace(hits, hit);
+
+            _hits.Remove(userId);
+            _actionedUntil[userId] = hit.At + Window;
+            return new ImageSpamResult(ImageSpamOutcome.Triggered, hits.ToList(), rule);
+        }
+    }
+
+    /// <summary>A message seen again (images added by an edit) replaces its earlier hit instead of counting twice.</summary>
+    private static void AddOrReplace(List<ImageSpamHit> hits, ImageSpamHit hit)
+    {
+        var index = hits.FindIndex(h => h.MessageId == hit.MessageId);
+        if (index >= 0)
+            hits[index] = hit;
+        else
+            hits.Add(hit);
     }
 
     /// <summary>Only the new hit can have made a rule match, so the exact-count rule checked is the hit's own.</summary>

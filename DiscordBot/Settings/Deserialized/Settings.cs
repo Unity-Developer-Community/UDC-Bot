@@ -115,6 +115,10 @@ public class BotSettings
                 warnings.Add("ImageSpamGuard.WindowMinutes must be at least 1");
             if (ImageSpamGuard.TimeoutHours is < 1 or > ImageSpamGuardSettings.MaxTimeoutHours)
                 warnings.Add($"ImageSpamGuard.TimeoutHours must be between 1 and {ImageSpamGuardSettings.MaxTimeoutHours} (Discord's 28-day limit)");
+            if (ImageSpamGuard.EditedImages is { Enabled: true, QuickEditSeconds: < 0 })
+                warnings.Add("ImageSpamGuard.EditedImages.QuickEditSeconds is negative; the quick-edit trigger is off (use 0 to turn it off)");
+            if (ImageSpamGuard.EditedImages is { Enabled: true, MaxOriginalTextLength: < 0 })
+                warnings.Add("ImageSpamGuard.EditedImages.MaxOriginalTextLength is negative; no message counts as short");
         }
 
         if (AuditLog.EffectiveCommandCleanupBots.Any(bot => string.IsNullOrWhiteSpace(bot.Prefix) || bot.BotId == 0))
@@ -256,6 +260,24 @@ public class ImageSpamGuardSettings
     /// <summary>The rules count messages within this window.</summary>
     public int WindowMinutes { get; set; } = 15;
     public int TimeoutHours { get; set; } = 24;
+    /// <summary>Images added to a message by editing it (scammers post a short message, then edit the images in).</summary>
+    public ImageSpamEditSettings EditedImages { get; set; } = new();
+}
+
+/// <summary>
+/// An edit that adds images counts like a new image post. A quick edit of a short message triggers at once.
+/// </summary>
+public class ImageSpamEditSettings
+{
+    /// <summary>Watch edits at all. Off: only new messages are counted.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>
+    /// An edit that adds images to a message that had none, within this many seconds of posting it, triggers at once
+    /// (when the message was short, see <see cref="MaxOriginalTextLength"/>). 0 turns off only this immediate trigger.
+    /// </summary>
+    public int QuickEditSeconds { get; set; } = 60;
+    /// <summary>The message before the edit had fewer than this many characters (trimmed) to count as short.</summary>
+    public int MaxOriginalTextLength { get; set; } = 10;
 }
 
 /// <summary>One image spam rule: it triggers once a member's counted messages span <see cref="Channels"/> distinct channels.</summary>

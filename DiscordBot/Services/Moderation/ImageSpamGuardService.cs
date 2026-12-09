@@ -23,6 +23,7 @@ public class ImageSpamGuardService
     private readonly BotDeletionRegistry _deletionRegistry;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ImageSpamGuardSettings _guardSettings;
+    private readonly ImageSpamEditSettings _editSettings;
     private readonly ulong _moderatorRoleId;
     private readonly ImageSpamAlertService _alerts;
     private readonly ImageSpamTracker _tracker;
@@ -36,6 +37,7 @@ public class ImageSpamGuardService
         _httpClientFactory = httpClientFactory;
         _alerts = alerts;
         _guardSettings = settings.ImageSpamGuard;
+        _editSettings = _guardSettings.EditedImages ?? new ImageSpamEditSettings();
         _moderatorRoleId = settings.Roles.Moderator;
         _tracker = new ImageSpamTracker(TimeSpan.FromMinutes(Math.Max(1, _guardSettings.WindowMinutes)), ImageSpamThresholds.From(_guardSettings));
 
@@ -50,6 +52,8 @@ public class ImageSpamGuardService
                 ExtendedLogSeverity.Warning);
 
         client.MessageReceived += EventGuard.Guarded<SocketMessage>(MessageReceived, nameof(MessageReceived));
+        if (_editSettings.Enabled)
+            client.MessageUpdated += EventGuard.Guarded<Cacheable<IMessage, ulong>, SocketMessage, ISocketMessageChannel>(MessageUpdated, nameof(MessageUpdated));
     }
 
     private Task MessageReceived(SocketMessage message)
@@ -68,7 +72,53 @@ public class ImageSpamGuardService
 
         var text = string.IsNullOrWhiteSpace(message.Content) ? forwarded?.Content ?? string.Empty : message.Content;
         var hit = new ImageSpamHit(message.Channel.Id, message.Id, DateTimeOffset.UtcNow, text, shapes.Select(s => s.Filename).ToList(), imageCount);
-        var result = _tracker.Record(member.Id, hit);
+        Track(member, hit, attachments, ImmediateRule(ImageSpamEditKind.None));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// An edit that adds images counts like a new image post, and triggers at once when it is the quick edit of a short message.
+    /// Uses only Discord.Net's cached copy from before the edit: downloading it would return the edited message, so an
+    /// uncached one (posted before a restart) is ignored.
+    /// </summary>
+    private Task MessageUpdated(Cacheable<IMessage, ulong> before, SocketMessage after, ISocketMessageChannel channel)
+    {
+        if (!before.HasValue || after is not SocketUserMessage || after.Author.IsUserBotOrWebhook())
+            return Task.CompletedTask;
+        if (after.Channel is not SocketGuildChannel || after.Author is not SocketGuildUser member || IsExempt(member))
+            return Task.CompletedTask;
+
+        var previous = before.Value;
+        var kind = ImageSpamEdit.Classify(
+            StateOf(previous.Attachments, previous.Content), StateOf(after.Attachments, after.Content),
+            after.Timestamp, after.EditedTimestamp, _editSettings);
+        if (kind == ImageSpamEditKind.None)
+            return Task.CompletedTask;
+
+        var shapes = after.Attachments.Select(a => new AttachmentShape(a.Filename, a.ContentType)).ToList();
+        var hit = new ImageSpamHit(after.Channel.Id, after.Id, DateTimeOffset.UtcNow, after.Content ?? string.Empty,
+            shapes.Select(s => s.Filename).ToList(), ImageSpamShape.ImageCount(shapes, null), AddedByEdit: true);
+        Track(member, hit, after.Attachments, ImmediateRule(kind));
+        return Task.CompletedTask;
+    }
+
+    private static ImageSpamMessageState StateOf(IReadOnlyCollection<IAttachment> attachments, string? content) =>
+        new(attachments.Select(a => a.Id).ToList(), attachments.Select(a => new AttachmentShape(a.Filename, a.ContentType)).ToList(), content ?? string.Empty);
+
+    /// <summary>
+    /// The rule that triggers this message at once, whatever the channel counts, or null to count it like any image post.
+    /// This is the hook for rules that need more than the message's own shape (the voice chat rules).
+    /// </summary>
+    private ImageSpamRule? ImmediateRule(ImageSpamEditKind edit)
+    {
+        if (edit == ImageSpamEditKind.QuickEdit)
+            return new ImageSpamRule(ImageSpamRuleKind.QuickEdit, 0, 0, _editSettings.QuickEditSeconds);
+        return null;
+    }
+
+    private void Track(SocketGuildUser member, ImageSpamHit hit, IReadOnlyCollection<IAttachment> attachments, ImageSpamRule? immediateRule)
+    {
+        var result = immediateRule != null ? _tracker.Trigger(member.Id, hit, immediateRule) : _tracker.Record(member.Id, hit);
 
         switch (result.Outcome)
         {
@@ -79,7 +129,6 @@ public class ImageSpamGuardService
                 DeleteHits(result.Hits).SafeFireAndForget(ServiceName);
                 break;
         }
-        return Task.CompletedTask;
     }
 
     private bool IsExempt(SocketGuildUser member) =>
@@ -111,7 +160,7 @@ public class ImageSpamGuardService
                 CardUser.From(member),
                 ruleDescription,
                 _guardSettings.WindowMinutes,
-                hits.Select(h => new AuditLogCards.SpamMessage(h.ChannelId, h.MessageId, h.Text, h.FileNames)).ToList(),
+                hits.Select(h => new AuditLogCards.SpamMessage(h.ChannelId, h.MessageId, h.Text, h.FileNames, h.AddedByEdit)).ToList(),
                 deleted,
                 failures,
                 timeoutResult,

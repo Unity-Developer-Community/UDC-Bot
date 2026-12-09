@@ -407,7 +407,7 @@ public static class AuditLogCards
     public static readonly Color SpamGuardColor = new(230, 60, 60);
     private const int MaxSpamExcerptLength = 300;
 
-    public sealed record SpamMessage(ulong ChannelId, ulong MessageId, string Text, IReadOnlyList<string> FileNames);
+    public sealed record SpamMessage(ulong ChannelId, ulong MessageId, string Text, IReadOnlyList<string> FileNames, bool AddedByEdit = false);
 
     public sealed record ImageSpamReport(
         CardUser User,
@@ -425,7 +425,7 @@ public static class AuditLogCards
     {
         var card = new AuditCard(SpamGuardColor)
             .WithHeader("🚨 Image spam guard triggered", report.User, null,
-                $"Posted {report.Messages.Count} messages within {report.WindowMinutes} minutes: {report.Rule}.",
+                $"Posted {report.Messages.Count} message{(report.Messages.Count == 1 ? "" : "s")} within {report.WindowMinutes} minutes: {report.Rule}.",
                 $"**Timeout:** {report.TimeoutResult}",
                 $"**Deleted:** {report.Deleted} of {report.Messages.Count} messages" +
                 (report.DeleteFailures.Count > 0 ? $" ({string.Join("; ", report.DeleteFailures)})" : ""));
@@ -433,7 +433,8 @@ public static class AuditLogCards
         var lines = new List<string> { "**Messages**" };
         foreach (var message in report.Messages)
         {
-            lines.Add($"- <#{message.ChannelId}> · " + string.Join(", ", message.FileNames.Select(f => $"`{f.Replace("`", "'")}`")));
+            lines.Add($"- <#{message.ChannelId}> · " + string.Join(", ", message.FileNames.Select(f => $"`{f.Replace("`", "'")}`"))
+                + (message.AddedByEdit ? " · ✏️ added by edit" : ""));
             if (!string.IsNullOrWhiteSpace(message.Text))
                 lines.Add("> " + Fit(string.Join(' ', message.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))));
         }
@@ -479,7 +480,7 @@ public static class AuditLogCards
         return new AuditCard(SpamGuardColor)
             .WithHeader("🚨 Image spam guard triggered", alert.User, null,
                 who,
-                $"Posted {alert.MessageCount} messages within {alert.WindowMinutes} minutes: {alert.Rule}.",
+                $"Posted {alert.MessageCount} message{(alert.MessageCount == 1 ? "" : "s")} within {alert.WindowMinutes} minutes: {alert.Rule}.",
                 $"**Timeout:** {alert.TimeoutResult}",
                 alert.ReportUrl != null ? $"[See full report]({alert.ReportUrl})" : "")
             .AddSeparator()

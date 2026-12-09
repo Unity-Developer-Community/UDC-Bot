@@ -93,7 +93,8 @@
     "OtherCount": { "Enabled": true, "Channels": 3 },
     "Mixed": { "Enabled": true, "Channels": 6 },
     "WindowMinutes": 15,
-    "TimeoutHours": 24
+    "TimeoutHours": 24,
+    "EditedImages": { "Enabled": true, "QuickEditSeconds": 60, "MaxOriginalTextLength": 10 }
   },
 
   "MemberLog": {

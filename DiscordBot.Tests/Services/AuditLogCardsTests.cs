@@ -238,6 +238,36 @@ public class AuditLogCardsTests
     }
 
     [Fact]
+    public void ImageSpamReportCard_MarksEditedInImagesAndSaysMessageForOne()
+    {
+        var report = new AuditLogCards.ImageSpamReport(
+            User, "images edited into a short message within 60 seconds of posting it", 15,
+            [new AuditLogCards.SpamMessage(10, 1001, "hi", ["1.png"], AddedByEdit: true)], 1, [], "✅ 24 hours", [], null);
+
+        var text = Text(AuditLogCards.ImageSpamReportCard(report, Now));
+
+        Assert.Contains("Posted 1 message within 15 minutes: images edited into a short message within 60 seconds of posting it.", text);
+        Assert.Contains("`1.png` · ✏️ added by edit", text);
+    }
+
+    [Fact]
+    public void ImageSpamReportCard_WithoutEdits_HasNoMarker()
+    {
+        var report = new AuditLogCards.ImageSpamReport(
+            User, "rule", 15, [new AuditLogCards.SpamMessage(10, 1001, "", ["1.png"])], 1, [], "✅ 24 hours", [], null);
+
+        Assert.DoesNotContain("added by edit", Text(AuditLogCards.ImageSpamReportCard(report, Now)));
+    }
+
+    [Fact]
+    public void ImageSpamAlertCard_SaysMessageForOne()
+    {
+        var alert = new AuditLogCards.ImageSpamAlert(User, null, Now.AddDays(-1), "rule", 1, 15, "✅ 24 hours", null, ["**Message history**"]);
+
+        Assert.Contains("Posted 1 message within 15 minutes: rule.", Text(AuditLogCards.ImageSpamAlertCard(alert)));
+    }
+
+    [Fact]
     public void ImageSpamAlertCard_ShowsHistoryReportLinkAndThreeButtons()
     {
         var alert = new AuditLogCards.ImageSpamAlert(
