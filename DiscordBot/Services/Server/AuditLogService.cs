@@ -24,9 +24,12 @@ public class AuditLogService
     private readonly BotCleanupDetector _cleanupDetector = new();
 
     private readonly LogChannels _logChannels;
+    private readonly GatewayAccess _gatewayAccess;
 
-    public AuditLogService(DiscordSocketClient client, BotSettings settings, ILoggingService loggingService, BotDeletionRegistry botDeletions, LogChannels logChannels)
+    public AuditLogService(DiscordSocketClient client, BotSettings settings, ILoggingService loggingService, BotDeletionRegistry botDeletions, LogChannels logChannels,
+        GatewayAccess gatewayAccess)
     {
+        _gatewayAccess = gatewayAccess;
         _logChannels = logChannels;
         _botDeletions = botDeletions;
         _loggingService = loggingService;
@@ -35,7 +38,9 @@ public class AuditLogService
 
         client.MessageDeleted += EventGuard.Guarded<Cacheable<IMessage, ulong>, Cacheable<IMessageChannel, ulong>>(MessageDeleted, nameof(MessageDeleted));
         client.MessagesBulkDeleted += EventGuard.Guarded<IReadOnlyCollection<Cacheable<IMessage, ulong>>, Cacheable<IMessageChannel, ulong>>(MessagesBulkDeleted, nameof(MessagesBulkDeleted));
-        client.MessageUpdated += EventGuard.Guarded<Cacheable<IMessage, ulong>, SocketMessage, ISocketMessageChannel>(MessageUpdated, nameof(MessageUpdated));
+        // Without content the versions before and after an edit look the same, or like the text was removed.
+        if (gatewayAccess.MessageContent)
+            client.MessageUpdated += EventGuard.Guarded<Cacheable<IMessage, ulong>, SocketMessage, ISocketMessageChannel>(MessageUpdated, nameof(MessageUpdated));
         client.ThreadDeleted += EventGuard.Guarded<Cacheable<SocketThreadChannel, ulong>>(ThreadDeleted, nameof(ThreadDeleted));
     }
 
@@ -150,17 +155,20 @@ public class AuditLogService
 
         var cardChannel = cachedChannel != null ? CardChannel.From(cachedChannel) : new CardChannel(channel.Id, null);
         await _loggingService.LogComponentsToChannel(
-            AuditLogCards.BulkDeletedCard(cardChannel, listed, uncachedCount, DateTimeOffset.UtcNow), topic: LogTopic.MessageAudit);
+            AuditLogCards.BulkDeletedCard(cardChannel, listed, uncachedCount, DateTimeOffset.UtcNow, _gatewayAccess.MessageContent), topic: LogTopic.MessageAudit);
     }
 
-    private static CardUser AuthorCard(IUser author, IGuild? guild)
+    private CardUser AuthorCard(IUser author, IGuild? guild)
     {
+        // Without the member list, someone who isn't cached may still be here.
+        if (!_gatewayAccess.GuildMembers)
+            return CardUser.From(author);
         // Deletions from people who left or were banned are what scam waves look like, so call it out.
         var inServer = guild is not SocketGuild socketGuild || socketGuild.GetUser(author.Id) != null;
         return CardUser.From(author, inServer ? null : "no longer in the server");
     }
 
-    private static AuditLogCards.DeletedMessage ToDeletedMessage(IMessage message, IGuild guild)
+    private AuditLogCards.DeletedMessage ToDeletedMessage(IMessage message, IGuild guild)
     {
         var forwarded = (message as IUserMessage)?.ForwardedMessages?.Select(f => f.Message).FirstOrDefault(m => m != null);
         var attachments = message.Attachments.Count > 0 || forwarded == null ? message.Attachments : forwarded.Attachments;
@@ -178,7 +186,8 @@ public class AuditLogService
             attachments.Select(a => new CardAttachment(a.Filename, a.Size)).ToList(),
             message.Stickers.Select(st => st.Name).ToList(),
             replyTo,
-            forwarded?.Content);
+            forwarded?.Content,
+            _gatewayAccess.MessageContent);
     }
 
     private async Task MessageUpdated(Cacheable<IMessage, ulong> before, SocketMessage after, ISocketMessageChannel channel)
@@ -269,7 +278,8 @@ public class AuditLogService
             starter?.Content,
             starter?.Attachments.Select(a => new CardAttachment(a.Filename, a.Size)).ToList() ?? [],
             deletedBy != null ? CardUser.From(deletedBy) : null,
-            thread != null);
+            thread != null,
+            _gatewayAccess.MessageContent);
 
         await _loggingService.LogComponentsToChannel(AuditLogCards.DeletedThreadCard(info, deletedAt), topic: LogTopic.MessageAudit);
     }

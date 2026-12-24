@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Discord.Interactions;
+using Discord.WebSocket;
 using DiscordBot.Services;
 using DiscordBot.Settings;
 
@@ -136,9 +137,7 @@ public class ServerSlashModule : InteractionModuleBase
     [SlashCommand("members", "Current member count")]
     public async Task MemberCount()
     {
-        var members = await Context.Guild.GetUsersAsync();
-
         await Context.Interaction.RespondAsync(
-            $"We currently have {members.Count - 1} members. Let's keep on growing as the strong community we are :muscle:");
+            $"We currently have {((SocketGuild)Context.Guild).MemberCount - 1} members. Let's keep on growing as the strong community we are :muscle:");
     }
 }

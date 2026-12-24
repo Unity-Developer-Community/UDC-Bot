@@ -8,10 +8,11 @@ public class EveryoneScoldService
     private readonly BotSettings _settings;
     private readonly Dictionary<ulong, DateTime> _everyoneScoldCooldown = new();
 
-    public EveryoneScoldService(DiscordSocketClient client, BotSettings settings)
+    public EveryoneScoldService(DiscordSocketClient client, BotSettings settings, GatewayAccess gatewayAccess)
     {
         _settings = settings;
-        client.MessageReceived += EventGuard.Guarded<SocketMessage>(ScoldForAtEveryoneUsage, nameof(ScoldForAtEveryoneUsage));
+        if (gatewayAccess.MessageContent)
+            client.MessageReceived += EventGuard.Guarded<SocketMessage>(ScoldForAtEveryoneUsage, nameof(ScoldForAtEveryoneUsage));
     }
 
     private async Task ScoldForAtEveryoneUsage(SocketMessage messageParam)

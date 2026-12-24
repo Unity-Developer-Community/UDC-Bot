@@ -148,7 +148,8 @@ public class BirthdayAnnouncementService
                 if (userRecord.Birthday == null) continue;
 
                 var userId = ulong.Parse(userRecord.UserID);
-                var user = guild.GetUser(userId);
+                // From the cache, else from Discord: without the Server Members intent most members aren't cached.
+                var user = await ((IGuild)guild).GetUserAsync(userId);
 
                 if (user == null)
                 {

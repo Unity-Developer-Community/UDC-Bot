@@ -49,7 +49,7 @@ public class RecruitService
 
     #endregion // Configuration
 
-    public RecruitService(DiscordSocketClient client, BotSettings settings)
+    public RecruitService(DiscordSocketClient client, BotSettings settings, GatewayAccess gatewayAccess)
     {
         _client = client;
         ModeratorRole = _client.GetGuild(settings.GuildId).GetRole(settings.Roles.Moderator);
@@ -57,6 +57,12 @@ public class RecruitService
         if (!settings.Recruitment.Enabled)
         {
             LoggingService.LogServiceDisabled(ServiceName, nameof(settings.Recruitment.Enabled));
+            return;
+        }
+        if (!gatewayAccess.MessageContent)
+        {
+            // Every post would look too short and be deleted.
+            LoggingService.LogToConsole($"[{ServiceName}] Not running: the bot doesn't have the Message Content intent.", ExtendedLogSeverity.Warning);
             return;
         }
         _editTimePermissionInMin = settings.Recruitment.EditPermissionAccessTimeMin;

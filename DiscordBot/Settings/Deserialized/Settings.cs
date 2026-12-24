@@ -14,6 +14,7 @@ public class BotSettings
     public ulong EveryoneScoldPeriodSeconds { get; set; } = 21600;
     public string WikipediaSearchPage { get; set; } = string.Empty;
 
+    public PrivilegedIntentSettings PrivilegedIntents { get; set; } = new();
     public ChannelSettings Channels { get; set; } = new();
     public RoleSettings Roles { get; set; } = new();
     public RecruitmentSettings Recruitment { get; set; } = new();
@@ -142,6 +143,16 @@ public class BotSettings
         if (channel is null || channel.Id == 0)
             warnings.Add($"{name} is not configured (null or Id=0)");
     }
+}
+
+/// <summary>
+/// Which of Discord's privileged intents the bot asks for. Turn one off when Discord has removed the app's access to it.
+/// What stops working without each is in <see cref="Services.GatewayAccess.MissingIntentLines"/>.
+/// </summary>
+public class PrivilegedIntentSettings
+{
+    public bool MessageContent { get; set; } = true;
+    public bool GuildMembers { get; set; } = true;
 }
 
 public class ChannelSettings

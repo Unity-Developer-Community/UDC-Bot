@@ -19,7 +19,7 @@ Commands exist as slash commands and as `!` text commands. [docs/features.md](do
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 - [Docker](https://www.docker.com/get-started) for the local database (or a PostgreSQL 16 server)
-- A Discord bot token from the [Discord Developer Portal](https://discord.com/developers/applications)
+- A Discord bot token from the [Discord Developer Portal](https://discord.com/developers/applications), with **Server Members** and **Message Content** turned on under Bot > Privileged Gateway Intents. The bot also runs without them, with fewer features ([details](docs/features.md#privileged-intents))
 - On Linux, Microsoft Core Fonts for profile cards: `sudo apt install ttf-mscorefonts-installer`
 
 ## Running locally

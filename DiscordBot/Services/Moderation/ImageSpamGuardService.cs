@@ -32,7 +32,8 @@ public class ImageSpamGuardService
     private readonly ImageSpamTracker _tracker;
 
     public ImageSpamGuardService(DiscordSocketClient client, BotSettings settings, ILoggingService loggingService,
-        BotDeletionRegistry deletionRegistry, IHttpClientFactory httpClientFactory, ImageSpamAlertService alerts)
+        BotDeletionRegistry deletionRegistry, IHttpClientFactory httpClientFactory, ImageSpamAlertService alerts,
+        GatewayAccess gatewayAccess)
     {
         _client = client;
         _loggingService = loggingService;
@@ -48,6 +49,13 @@ public class ImageSpamGuardService
         if (!_guardSettings.Enabled)
         {
             LoggingService.LogToConsole($"[{ServiceName}] Disabled in settings.", ExtendedLogSeverity.Info);
+            return;
+        }
+
+        if (!gatewayAccess.MessageContent)
+        {
+            // Attachments arrive empty, so no message would ever count as an image post.
+            LoggingService.LogToConsole($"[{ServiceName}] Not running: the bot doesn't have the Message Content intent.", ExtendedLogSeverity.Warning);
             return;
         }
 

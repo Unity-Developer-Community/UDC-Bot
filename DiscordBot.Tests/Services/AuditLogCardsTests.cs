@@ -119,6 +119,25 @@ public class AuditLogCardsTests
     }
 
     [Fact]
+    public void Cards_WithoutMessageContentIntent_SayTheContentIsNotAvailable()
+    {
+        var message = new AuditLogCards.DeletedMessage(User, Channel, 1, Now, "", [], [], ContentAvailable: false);
+        var deleted = Text(AuditLogCards.DeletedMessageCard(message, Now));
+        var bulk = Text(AuditLogCards.BulkDeletedCard(Channel, [new AuditLogCards.BulkDeletedMessage(User, "", 0)], 0, Now, contentAvailable: false));
+
+        Assert.Contains("content not available", deleted);
+        Assert.Contains("content not available", bulk);
+        Assert.DoesNotContain("no text", deleted + bulk);
+    }
+
+    [Fact]
+    public void DeletedMessageCard_WithoutMessageContentIntent_StillShowsAMessageThatMentionedTheBot()
+    {
+        var message = new AuditLogCards.DeletedMessage(User, Channel, 1, Now, "@UDC-Bot hello", [], [], ContentAvailable: false);
+        Assert.Contains("> @UDC-Bot hello", Text(AuditLogCards.DeletedMessageCard(message, Now)));
+    }
+
+    [Fact]
     public void UncachedDeletedMessageCard_Builds()
     {
         var text = Text(AuditLogCards.UncachedDeletedMessageCard(1234567890123, new CardChannel(5, null), Now));

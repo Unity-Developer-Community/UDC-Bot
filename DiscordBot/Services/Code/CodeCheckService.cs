@@ -23,7 +23,7 @@ public class CodeCheckService
     public Dictionary<ulong, DateTime> CodeReminderCooldown { get; private set; }
 
     public CodeCheckService(DiscordSocketClient client, BotSettings settings,
-        UpdateService updateService, CancellationTokenSource cts)
+        UpdateService updateService, CancellationTokenSource cts, GatewayAccess gatewayAccess)
     {
         _client = client;
         _settings = settings;
@@ -46,7 +46,8 @@ public class CodeCheckService
             new("^.+? =.+?($|.*?\\/\\/)", RegexOptions.Multiline)
         };
 
-        _client.MessageReceived += EventGuard.Guarded<SocketMessage>(CodeCheck, nameof(CodeCheck));
+        if (gatewayAccess.MessageContent)
+            _client.MessageReceived += EventGuard.Guarded<SocketMessage>(CodeCheck, nameof(CodeCheck));
 
         LoadData();
         UpdateLoop();

@@ -21,6 +21,8 @@ data:
             "GuildId": "566084539664039938",
             "WikipediaSearchPage": "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|info&generator=prefixsearch&redirects=1&converttitles=1&utf8=1&formatversion=2&exchars=750&exintro=1&explaintext=1&exsectionformat=plain&inprop=url&gpslimit=5&gpsprofile=fuzzy&gpssearch=",
 
+            "PrivilegedIntents": { "MessageContent": true, "GuildMembers": true },
+
             "Channels": {
                 "General": { "desc": "General-Chat Channel", "id": "566084539664039944" },
                 "Introduction": { "desc": "Introduction Channel", "id": "1198575542467838044" },

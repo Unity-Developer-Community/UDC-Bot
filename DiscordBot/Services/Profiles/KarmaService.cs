@@ -18,7 +18,7 @@ public class KarmaService
     private readonly int _thanksMinJoinTime;
 
     public KarmaService(DiscordSocketClient client, DatabaseService databaseService, ILoggingService loggingService,
-        BotSettings settings, UserSettings userSettings)
+        BotSettings settings, UserSettings userSettings, GatewayAccess gatewayAccess)
     {
         _databaseService = databaseService;
         _loggingService = loggingService;
@@ -38,6 +38,8 @@ public class KarmaService
         _thanksCooldownTime = userSettings.ThanksCooldown;
         _thanksMinJoinTime = userSettings.ThanksMinJoinTime;
 
+        if (!gatewayAccess.MessageContent)
+            return;
         client.MessageReceived += EventGuard.Guarded<SocketMessage>(Thanks, nameof(Thanks));
         client.MessageUpdated += EventGuard.Guarded<Cacheable<IMessage, ulong>, SocketMessage, ISocketMessageChannel>(ThanksEdited, nameof(ThanksEdited));
     }

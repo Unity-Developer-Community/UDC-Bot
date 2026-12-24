@@ -44,7 +44,6 @@ public class WelcomeService
         _client.UserJoined += EventGuard.Guarded<SocketGuildUser>(UserJoined, nameof(UserJoined));
 
         _client.MessageReceived += EventGuard.Guarded<SocketMessage>(CheckForWelcomeMessage, nameof(CheckForWelcomeMessage));
-        _client.UserIsTyping += EventGuard.Guarded<Cacheable<IUser, ulong>, Cacheable<IMessageChannel, ulong>>(UserIsTyping, nameof(UserIsTyping));
 
         Task.Run(DelayedWelcomeService);
     }
@@ -71,20 +70,6 @@ public class WelcomeService
     #region Welcome Service
 
     // If a user talks before they've been welcomed, we welcome them and remove them from the welcome list so they're not welcomes a second time.
-    private async Task UserIsTyping(Cacheable<IUser, ulong> user, Cacheable<IMessageChannel, ulong> channel)
-    {
-        if (_welcomeNoticeUsers.Count == 0)
-            return;
-        if (user.Value.IsBot)
-            return;
-
-        if (_welcomeNoticeUsers.Exists(u => u.id == user.Id))
-        {
-            _welcomeNoticeUsers.RemoveAll(u => u.id == user.Id);
-            await ProcessWelcomeUser(user.Id, user.Value);
-        }
-    }
-
     private async Task CheckForWelcomeMessage(SocketMessage messageParam)
     {
         if (_welcomeNoticeUsers.Count == 0)
