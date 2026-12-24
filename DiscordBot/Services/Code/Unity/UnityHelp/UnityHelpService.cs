@@ -75,7 +75,7 @@ public class UnityHelpService
 
     #endregion // Extra Details
 
-    public UnityHelpService(DiscordSocketClient client, BotSettings settings)
+    public UnityHelpService(DiscordSocketClient client, BotSettings settings, GatewayAccess gatewayAccess)
     {
         _client = client;
 
@@ -84,6 +84,12 @@ public class UnityHelpService
         if (!settings.UnityHelp.BabySitterEnabled)
         {
             LoggingService.LogServiceDisabled(ServiceName, nameof(settings.UnityHelp.BabySitterEnabled));
+            return;
+        }
+        if (!gatewayAccess.MessageContent)
+        {
+            // Every question would look too short.
+            LoggingService.LogToConsole($"[{ServiceName}] Not running: the bot doesn't have the Message Content intent.", ExtendedLogSeverity.Warning);
             return;
         }
 

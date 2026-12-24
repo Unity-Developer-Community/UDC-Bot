@@ -19,6 +19,7 @@ public class Program
     private static BotSettings _settings = null!;
     private static UserSettings _userSettings = null!;
     private DiscordSocketClient _client = null!;
+    private GatewayAccess _gatewayAccess = null!;
 
     private CommandService _commandService = null!;
     private InteractionService _interactionService = null!;
@@ -36,84 +37,7 @@ public class Program
 
         DeserializeSettings();
 
-        _client = new DiscordSocketClient(new DiscordSocketConfig
-        {
-            LogLevel = LogSeverity.Verbose,
-            AlwaysDownloadUsers = true,
-            MessageCacheSize = 1024,
-            GatewayIntents = GatewayIntents.Guilds
-                           | GatewayIntents.GuildMembers
-                           | GatewayIntents.GuildMessages
-                           | GatewayIntents.GuildMessageReactions
-                           | GatewayIntents.DirectMessages
-                           | GatewayIntents.GuildVoiceStates
-                           | GatewayIntents.MessageContent,
-        });
-        _client.Log += LoggingService.DiscordNetLogger;
-
-        await _client.LoginAsync(TokenType.Bot, _settings.Token);
-        await _client.StartAsync();
-
-        _client.Ready += () =>
-        {
-            // Ready can be called additional times if the bot disconnects for long enough,
-            // so we need to make sure we only initialize commands and such for the bot once if it manages to re-establish connection
-            if (Interlocked.CompareExchange(ref _isInitialized, 1, 0) != 0) return Task.CompletedTask;
-
-            // Slash command option autocomplete relies on EnableAutocompleteHandlers, which defaults to
-            // true. It is set explicitly so a library default change cannot silently disable it.
-            _interactionService = new InteractionService(_client, new InteractionServiceConfig
-            {
-                EnableAutocompleteHandlers = true
-            });
-            _commandService = new CommandService(new CommandServiceConfig
-            {
-                CaseSensitiveCommands = false,
-                DefaultRunMode = RunMode.Async
-            });
-            // With RunMode.Async, command exceptions are reported only through this event.
-            _commandService.Log += LoggingService.DiscordNetLogger;
-
-            _services = ConfigureServices();
-
-            // Collects the bot-announcement lines logged while starting into one message, which announces the start.
-            var startupReport = _services.GetRequiredService<StartupReport>();
-            startupReport.Begin(new DateTimeOffset(Process.GetCurrentProcess().StartTime), DateTimeOffset.UtcNow);
-
-            _services.GetRequiredService<CommandHandlingService>();
-
-            // Log bot started to track issues a bit easier
-            var logger = _services.GetRequiredService<ILoggingService>();
-            logger.Log(LogBehaviour.File, "Bot Started.", ExtendedLogSeverity.Positive);
-            logger.LogAction($"[Settings] {_settings.FeatureSummary()}");
-
-            LoggingService.LogToConsole("Bot is connected.", ExtendedLogSeverity.Positive);
-
-            _services.GetRequiredService<UnityHelpService>();
-            _services.GetRequiredService<RecruitService>();
-            _services.GetRequiredService<BirthdayAnnouncementService>();
-            _services.GetRequiredService<AuditLogService>();
-            _services.GetRequiredService<MemberLogService>();
-            _services.GetRequiredService<ImageSpamGuardService>();
-            _services.GetRequiredService<WelcomeService>();
-            _services.GetRequiredService<IntroductionWatcherService>();
-            _services.GetRequiredService<XpService>();
-            _services.GetRequiredService<KarmaService>();
-            _services.GetRequiredService<CodeCheckService>();
-            _services.GetRequiredService<EveryoneScoldService>();
-            _services.GetRequiredService<MikuService>();
-            _services.GetRequiredService<KarmaResetService>();
-            _services.GetRequiredService<MemoryLogService>();
-
-            // The first slots render loads the art and builds the palette (about 2.7 s): do it now, not on a player's first spin.
-            if (_settings.Casino.Enabled)
-            {
-                WarmUpSlots(_services.GetRequiredService<SlotsRenderer>(), startupReport.BeginStep("Slots art")).SafeFireAndForget(nameof(SlotsRenderer));
-            }
-
-            startupReport.MarkEagerServicesResolved();
-            return Task.CompletedTask;
-        };
+        await ConnectAsync(GatewayAccess.From(_settings.PrivilegedIntents));
 
         try
         {
@@ -126,6 +50,131 @@ public class Program
         try { await _client.StopAsync().WaitAsync(shutdownTimeout.Token); }
         catch (OperationCanceledException) { LoggingService.LogToConsole("Client stop timed out.", ExtendedLogSeverity.Warning); }
         LoggingService.LogToConsole("Bot stopped.", ExtendedLogSeverity.Positive);
+    }
+
+    private async Task ConnectAsync(GatewayAccess access)
+    {
+        _gatewayAccess = access;
+        var client = new DiscordSocketClient(new DiscordSocketConfig
+        {
+            LogLevel = LogSeverity.Verbose,
+            AlwaysDownloadUsers = access.GuildMembers,
+            MessageCacheSize = 1024,
+            GatewayIntents = access.Intents,
+        });
+        _client = client;
+        client.Log += LoggingService.DiscordNetLogger;
+        client.Ready += OnReady;
+        client.Disconnected += exception =>
+        {
+            // Not awaited: the new connection must not run inside the old client's event.
+            if (GatewayAccess.IsIntentRefusal(exception))
+                HandleIntentRefusal(client, access).SafeFireAndForget(nameof(HandleIntentRefusal));
+            return Task.CompletedTask;
+        };
+
+        await client.LoginAsync(TokenType.Bot, _settings.Token);
+        await client.StartAsync();
+    }
+
+    /// <summary>
+    /// Discord closed the connection because of an intent, and Discord.Net won't reconnect. Before the services exist,
+    /// connect again without the refused intents. Later they are already wired to this client, so exit instead: the
+    /// container restarts and goes through the first case.
+    /// </summary>
+    private async Task HandleIntentRefusal(DiscordSocketClient client, GatewayAccess access)
+    {
+        if (Volatile.Read(ref _isInitialized) != 0 || !access.AnyPrivileged)
+        {
+            LoggingService.LogToConsole("Discord closed the connection because of a privileged intent (close code 4014). Exiting so the bot can restart without it.",
+                ExtendedLogSeverity.Critical);
+            Environment.ExitCode = 1;
+            _cts.Cancel();
+            return;
+        }
+
+        try
+        {
+            ApplicationFlags? flags = null;
+            try { flags = (await client.GetApplicationInfoAsync()).Flags; }
+            catch (Exception e) { LoggingService.LogToConsole($"Couldn't read which intents the app has: {e.Message}", ExtendedLogSeverity.Warning); }
+
+            var reduced = access.AfterRefusal(flags);
+            LoggingService.LogToConsole("Discord refused a privileged intent (close code 4014). Connecting again without it.", ExtendedLogSeverity.Critical);
+            foreach (var line in reduced.MissingIntentLines())
+                LoggingService.LogToConsole(line, ExtendedLogSeverity.Warning);
+
+            await client.DisposeAsync();
+            await ConnectAsync(reduced);
+        }
+        catch (Exception e)
+        {
+            LoggingService.LogToConsole($"Couldn't connect without the refused intents, exiting: {e}", ExtendedLogSeverity.Critical);
+            Environment.ExitCode = 1;
+            _cts.Cancel();
+        }
+    }
+
+    private Task OnReady()
+    {
+        // Ready can be called additional times if the bot disconnects for long enough,
+        // so we need to make sure we only initialize commands and such for the bot once if it manages to re-establish connection
+        if (Interlocked.CompareExchange(ref _isInitialized, 1, 0) != 0) return Task.CompletedTask;
+
+        // Slash command option autocomplete relies on EnableAutocompleteHandlers, which defaults to
+        // true. It is set explicitly so a library default change cannot silently disable it.
+        _interactionService = new InteractionService(_client, new InteractionServiceConfig
+        {
+            EnableAutocompleteHandlers = true
+        });
+        _commandService = new CommandService(new CommandServiceConfig
+        {
+            CaseSensitiveCommands = false,
+            DefaultRunMode = RunMode.Async
+        });
+        // With RunMode.Async, command exceptions are reported only through this event.
+        _commandService.Log += LoggingService.DiscordNetLogger;
+
+        _services = ConfigureServices();
+
+        // Collects the bot-announcement lines logged while starting into one message, which announces the start.
+        var startupReport = _services.GetRequiredService<StartupReport>();
+        startupReport.Begin(new DateTimeOffset(Process.GetCurrentProcess().StartTime), DateTimeOffset.UtcNow);
+
+        _services.GetRequiredService<CommandHandlingService>();
+
+        // Log bot started to track issues a bit easier
+        var logger = _services.GetRequiredService<ILoggingService>();
+        logger.Log(LogBehaviour.File, "Bot Started.", ExtendedLogSeverity.Positive);
+        logger.LogAction($"[Settings] {_settings.FeatureSummary()}");
+        foreach (var line in _gatewayAccess.MissingIntentLines())
+            logger.LogAction($"[Intents] {line}", ExtendedLogSeverity.Warning);
+
+        LoggingService.LogToConsole("Bot is connected.", ExtendedLogSeverity.Positive);
+
+        _services.GetRequiredService<UnityHelpService>();
+        _services.GetRequiredService<RecruitService>();
+        _services.GetRequiredService<BirthdayAnnouncementService>();
+        _services.GetRequiredService<AuditLogService>();
+        _services.GetRequiredService<MemberLogService>();
+        _services.GetRequiredService<ImageSpamGuardService>();
+        _services.GetRequiredService<WelcomeService>();
+        _services.GetRequiredService<IntroductionWatcherService>();
+        _services.GetRequiredService<XpService>();
+        _services.GetRequiredService<KarmaService>();
+        _services.GetRequiredService<CodeCheckService>();
+        _services.GetRequiredService<EveryoneScoldService>();
+        _services.GetRequiredService<KarmaResetService>();
+        _services.GetRequiredService<MemoryLogService>();
+
+        // The first slots render loads the art and builds the palette (about 2.7 s): do it now, not on a player's first spin.
+        if (_settings.Casino.Enabled)
+        {
+            WarmUpSlots(_services.GetRequiredService<SlotsRenderer>(), startupReport.BeginStep("Slots art")).SafeFireAndForget(nameof(SlotsRenderer));
+        }
+
+        startupReport.MarkEagerServicesResolved();
+        return Task.CompletedTask;
     }
 
     private static async Task WarmUpSlots(SlotsRenderer renderer, IDisposable startupStep)
@@ -143,6 +192,7 @@ public class Program
             .AddSingleton(_rules)
             .AddSingleton(_userSettings)
             .AddSingleton(_client)
+            .AddSingleton(_gatewayAccess)
             .AddSingleton(_commandService)
             .AddSingleton(_interactionService)
             .AddSingleton<CommandHandlingService>()
@@ -157,7 +207,6 @@ public class Program
             .AddSingleton<KarmaService>()
             .AddSingleton<CodeCheckService>()
             .AddSingleton<EveryoneScoldService>()
-            .AddSingleton<MikuService>()
             .AddSingleton<ServerService>()
             .AddSingleton<DuelService>()
             .AddSingleton<ProfileCardService>()

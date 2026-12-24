@@ -211,51 +211,6 @@ public class DatabaseService : ICasinoDatabase
         });
     }
 
-    public async Task FullDbSync(IGuild guild, IUserMessage message)
-    {
-        string messageContent = message.Content + " ";
-        var userList = await guild.GetUsersAsync(CacheMode.AllowDownload, RequestOptions.Default);
-        await message.ModifyAsync(msg =>
-        {
-            if (msg != null) msg.Content = $"{messageContent}0/{userList.Count.ToString()}";
-        });
-
-        int counter = 0, newAdd = 0;
-        var updater = Task.Run(function: async () =>
-        {
-            foreach (var user in userList)
-            {
-                var member = await guild.GetUserAsync(user.Id);
-                if (!user.IsBot)
-                {
-                    var userIdString = user.Id.ToString();
-                    var q = Query;
-                    if (q == null) continue;
-                    var serverUser = await q.GetUser(userIdString);
-                    if (serverUser == null)
-                    {
-                        await GetOrAddUser(user as SocketGuildUser);
-                        newAdd++;
-                    }
-                }
-                counter++;
-            }
-        });
-
-        while (!updater.IsCompleted && !updater.IsCanceled)
-        {
-            await Task.Delay(1000);
-            await message.ModifyAsync(properties =>
-            {
-                if (properties != null)
-                    properties.Content = $"{messageContent}{counter.ToString()}/{userList.Count.ToString()}";
-            });
-        }
-
-        await _logging.LogChannelAndFile(
-            $"Database Synchronized {counter.ToString()} Users Successfully.\n{newAdd.ToString()} missing users added.");
-    }
-
     /// <summary>
     /// Adds a new user to the database if they don't already exist.
     /// </summary>

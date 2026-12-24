@@ -238,6 +238,12 @@ public static class AuditLogCards
     public static string Quote(string text) =>
         string.IsNullOrWhiteSpace(text) ? "*(no text)*" : string.Join('\n', text.Split('\n').Select(l => $"> {l}"));
 
+    /// <summary>For a message that arrived empty because the bot lacks the Message Content intent.</summary>
+    public const string ContentUnavailable = "*(content not available: the bot doesn't have the Message Content intent)*";
+
+    private static string QuoteOrUnavailable(string text, bool contentAvailable) =>
+        contentAvailable || !string.IsNullOrWhiteSpace(text) ? Quote(text) : ContentUnavailable;
+
     public static string FormatSize(long bytes) => bytes switch
     {
         < 1024 => $"{bytes} B",
@@ -261,7 +267,8 @@ public static class AuditLogCards
         IReadOnlyList<CardAttachment> Attachments,
         IReadOnlyList<string> StickerNames,
         string? ReplyToUrl = null,
-        string? ForwardedContent = null);
+        string? ForwardedContent = null,
+        bool ContentAvailable = true);
 
     public static MessageComponent DeletedMessageCard(DeletedMessage message, DateTimeOffset deletedAt)
     {
@@ -272,7 +279,7 @@ public static class AuditLogCards
         if (message.ForwardedContent != null && string.IsNullOrWhiteSpace(message.Content))
             card.AddText("**Forwarded message**\n" + Quote(message.ForwardedContent), MaxContentLength);
         else
-            card.AddText(Quote(message.Content), MaxContentLength);
+            card.AddText(QuoteOrUnavailable(message.Content, message.ContentAvailable), MaxContentLength);
 
         if (message.Attachments.Count > 0)
             card.AddText(AttachmentLines("Attachments", message.Attachments));
@@ -292,7 +299,8 @@ public static class AuditLogCards
 
     public sealed record BulkDeletedMessage(CardUser Author, string Content, int AttachmentCount);
 
-    public static MessageComponent BulkDeletedCard(CardChannel channel, IReadOnlyList<BulkDeletedMessage> cached, int uncachedCount, DateTimeOffset deletedAt)
+    public static MessageComponent BulkDeletedCard(CardChannel channel, IReadOnlyList<BulkDeletedMessage> cached, int uncachedCount, DateTimeOffset deletedAt,
+        bool contentAvailable = true)
     {
         var total = cached.Count + uncachedCount;
         var summary = $"{total} message{(total == 1 ? "" : "s")} deleted at once" +
@@ -309,7 +317,7 @@ public static class AuditLogCards
                 if (msg.AttachmentCount > 0)
                     text += $" *(+{msg.AttachmentCount} attachment{(msg.AttachmentCount == 1 ? "" : "s")})*";
                 if (string.IsNullOrWhiteSpace(text))
-                    text = "*(no text)*";
+                    text = contentAvailable ? "*(no text)*" : "*(content not available)*";
                 lines.Add("> " + AuditCard.Fit(text, MaxBulkLineLength, "…"));
             }
         }
@@ -372,7 +380,8 @@ public static class AuditLogCards
         string? StarterContent,
         IReadOnlyList<CardAttachment> StarterAttachments,
         CardUser? DeletedBy,
-        bool WasCached);
+        bool WasCached,
+        bool ContentAvailable = true);
 
     private const int MaxStarterLength = 1500;
 
@@ -392,7 +401,7 @@ public static class AuditLogCards
             .WithHeader($"🧵 {kind} deleted", thread.Owner == null ? null : thread.Owner with { Label = "Owner" }, thread.Parent, extra.ToArray());
 
         if (thread.StarterContent != null)
-            card.AddText((thread.IsForumPost ? "**Post**\n" : "**First message**\n") + Quote(thread.StarterContent), MaxStarterLength);
+            card.AddText((thread.IsForumPost ? "**Post**\n" : "**First message**\n") + QuoteOrUnavailable(thread.StarterContent, thread.ContentAvailable), MaxStarterLength);
         if (thread.StarterAttachments.Count > 0)
             card.AddText(AttachmentLines("Attachments", thread.StarterAttachments));
 

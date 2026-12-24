@@ -1,4 +1,5 @@
 using Discord.Commands;
+using Discord.WebSocket;
 using DiscordBot.Attributes;
 using DiscordBot.Services;
 using DiscordBot.Services.Moderation;
@@ -64,6 +65,6 @@ public class ServerModule : ModuleBase
     public async Task MemberCount()
     {
         await ReplyAsync(
-            $"We currently have {(await Context.Guild.GetUsersAsync()).Count - 1} members. Let's keep on growing as the strong community we are :muscle:");
+            $"We currently have {((SocketGuild)Context.Guild).MemberCount - 1} members. Let's keep on growing as the strong community we are :muscle:");
     }
 }
