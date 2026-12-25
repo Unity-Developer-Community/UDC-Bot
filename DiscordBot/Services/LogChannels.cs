@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Discord.WebSocket;
 using DiscordBot.Settings;
 
@@ -37,6 +38,19 @@ public sealed class LogChannels(DiscordSocketClient client, BotSettings settings
     /// <summary>True for <c>BotAnnouncement</c> and every configured topic channel: the bot's own log channels, whose messages are never logged.</summary>
     public bool IsLogChannel(ulong channelId) => IsLogChannel(_channels, channelId);
 
+    /// <summary>
+    /// True for a complaint ticket (<c>!complain</c>), open or closed, and for threads in one: members are told these
+    /// stay between them and the moderators, so nothing from them is logged.
+    /// </summary>
+    public bool IsComplaintChannel(IChannel? channel) => IsComplaintChannel(_channels, channel, client.GetChannel);
+
+    /// <summary>
+    /// True when <c>@everyone</c> can see the channel, which is all the message audit and the image spam alert may copy.
+    /// A thread follows its parent and a private thread never counts. Nor does a channel or parent that isn't found, or a
+    /// complaint ticket, whatever its permissions say.
+    /// </summary>
+    public bool IsPublicChannel([NotNullWhen(true)] IChannel? channel) => IsPublicChannel(_channels, channel, client.GetChannel);
+
     /// <summary>The channels whose old bot messages are deleted, each once: the log channels and the AutoMod channel, which gets the image spam alerts.</summary>
     internal static IReadOnlyList<(string Name, ulong Id)> SweptChannels(ChannelSettings channels) =>
         new (string Name, ulong Id)[]
@@ -48,6 +62,54 @@ public sealed class LogChannels(DiscordSocketClient client, BotSettings settings
             (nameof(channels.ModerationLog), channels.ModerationLog?.Id ?? 0),
             (nameof(channels.AutoMod), channels.AutoMod?.Id ?? 0),
         }.Where(c => c.Id != 0).DistinctBy(c => c.Id).ToList();
+
+    internal static bool IsComplaintChannel(ChannelSettings channels, IChannel? channel, Func<ulong, IChannel?> getChannel)
+    {
+        // Discord gives a thread's parent channel as its category. The thread's own name doesn't count: anyone can pick it.
+        if (channel is IThreadChannel thread)
+            channel = thread.CategoryId is { } parentId ? getChannel(parentId) : null;
+        if (channel is not IGuildChannel)
+            return false;
+
+        if (channel is INestedChannel { CategoryId: { } categoryId } && categoryId != 0
+            && (categoryId == channels.ComplaintCategoryId || categoryId == channels.ClosedComplaintCategoryId))
+            return true;
+        return HasPrefix(channel.Name, channels.ComplaintPrefix) || HasPrefix(channel.Name, channels.ClosedComplaintPrefix);
+    }
+
+    internal static bool IsPublicChannel(ChannelSettings channels, [NotNullWhen(true)] IChannel? channel, Func<ulong, IChannel?> getChannel)
+    {
+        if (channel == null || IsComplaintChannel(channels, channel, getChannel))
+            return false;
+        if (channel is IThreadChannel thread)
+        {
+            if (thread.Type == ThreadType.PrivateThread)
+                return false;
+            // Discord gives a thread's parent channel as its category.
+            channel = thread.CategoryId is { } parentId ? getChannel(parentId) : null;
+        }
+        if (channel is not IGuildChannel guildChannel)
+            return false;
+
+        // Discord copies a category's permissions into its channels, so the channel's own decide.
+        var everyone = guildChannel.Guild.EveryoneRole;
+        var overwrite = guildChannel.GetPermissionOverwrite(everyone);
+        if (!Allows(overwrite?.ViewChannel, everyone.Permissions.ViewChannel))
+            return false;
+        // The chat of a voice or stage channel is only there for those who may connect to it.
+        return guildChannel is not IVoiceChannel || Allows(overwrite?.Connect, everyone.Permissions.Connect);
+    }
+
+    private static bool Allows(PermValue? overwrite, bool byRole) => overwrite switch
+    {
+        PermValue.Allow => true,
+        PermValue.Deny => false,
+        _ => byRole,
+    };
+
+    // The ticket channels get the prefix in Discord's form: lowercase, with dashes for spaces.
+    private static bool HasPrefix(string name, string? prefix) =>
+        !string.IsNullOrWhiteSpace(prefix) && name.StartsWith(prefix.Replace(' ', '-'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The configured ID for <paramref name="topic"/> when <paramref name="exists"/> finds it, else the <c>BotAnnouncement</c> ID, else 0.</summary>
     internal static ulong ResolveId(ChannelSettings channels, LogTopic topic, Func<ulong, bool> exists)

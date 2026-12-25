@@ -53,15 +53,15 @@ public class AuditLogService
         if (IsLogChannel(channel.Id) || _botDeletions.Contains(message.Id, DateTimeOffset.UtcNow))
             return;
 
+        // Don't download the channel: it may be a thread that was just deleted.
+        IChannel? cachedChannel = channel.HasValue ? channel.Value : _client.GetChannel(channel.Id);
+        if (!_logChannels.IsPublicChannel(cachedChannel))
+            return;
+
         if (message.HasValue == false)
         {
-            // Don't download the channel: it may be a thread that was just deleted.
-            IChannel? cachedChannel = channel.HasValue ? channel.Value : _client.GetChannel(channel.Id);
-            if (cachedChannel is IPrivateChannel)
-                return;
-            var cardChannel = cachedChannel != null ? CardChannel.From(cachedChannel) : new CardChannel(channel.Id, null);
             await _loggingService.LogComponentsToChannel(
-                AuditLogCards.UncachedDeletedMessageCard(message.Id, cardChannel, DateTimeOffset.UtcNow), topic: LogTopic.MessageAudit);
+                AuditLogCards.UncachedDeletedMessageCard(message.Id, CardChannel.From(cachedChannel), DateTimeOffset.UtcNow), topic: LogTopic.MessageAudit);
             return;
         }
 
@@ -136,7 +136,7 @@ public class AuditLogService
             return;
 
         IChannel? cachedChannel = channel.HasValue ? channel.Value : _client.GetChannel(channel.Id);
-        if (cachedChannel is IPrivateChannel)
+        if (!_logChannels.IsPublicChannel(cachedChannel))
             return;
         var guild = (cachedChannel as IGuildChannel)?.Guild;
 
@@ -153,9 +153,8 @@ public class AuditLogService
         if (listed.Count == 0 && uncachedCount == 0)
             return;
 
-        var cardChannel = cachedChannel != null ? CardChannel.From(cachedChannel) : new CardChannel(channel.Id, null);
         await _loggingService.LogComponentsToChannel(
-            AuditLogCards.BulkDeletedCard(cardChannel, listed, uncachedCount, DateTimeOffset.UtcNow, _gatewayAccess.MessageContent), topic: LogTopic.MessageAudit);
+            AuditLogCards.BulkDeletedCard(CardChannel.From(cachedChannel), listed, uncachedCount, DateTimeOffset.UtcNow, _gatewayAccess.MessageContent), topic: LogTopic.MessageAudit);
     }
 
     private CardUser AuthorCard(IUser author, IGuild? guild)
@@ -192,7 +191,8 @@ public class AuditLogService
 
     private async Task MessageUpdated(Cacheable<IMessage, ulong> before, SocketMessage after, ISocketMessageChannel channel)
     {
-        if (after.Author.IsBot || IsLogChannel(channel.Id) || channel is not SocketGuildChannel guildChannel)
+        if (after.Author.IsBot || IsLogChannel(channel.Id) || channel is not SocketGuildChannel guildChannel
+            || !_logChannels.IsPublicChannel(guildChannel))
             return;
 
         // Never download "before": that returns the edited message and made unfurls look like edits.
@@ -232,6 +232,9 @@ public class AuditLogService
 
     private Task ThreadDeleted(Cacheable<SocketThreadChannel, ulong> thread)
     {
+        if (thread.HasValue && !_logChannels.IsPublicChannel(thread.Value))
+            return Task.CompletedTask;
+
         // The audit-log lookup waits a moment, so don't hold up the gateway.
         LogThreadDeletion(thread.Id, thread.HasValue ? thread.Value : null, DateTimeOffset.UtcNow)
             .SafeFireAndForget(nameof(ThreadDeleted));
@@ -248,8 +251,10 @@ public class AuditLogService
 
         // Tag IDs are unique, so they also tell us the forum when the thread wasn't cached.
         var tagIds = thread?.AppliedTags ?? auditData?.AppliedTags ?? [];
-        var parent = thread?.ParentChannel as SocketGuildChannel
-                     ?? guild.ForumChannels.FirstOrDefault(f => f.Tags.Any(t => tagIds.Contains(t.Id)));
+        var place = DeletedThreadPlace(thread, tagIds, guild.ForumChannels.Select(f => ((IChannel)f, f.Tags.Select(t => t.Id))));
+        if (!_logChannels.IsPublicChannel(place))
+            return;
+        var parent = thread != null ? thread.ParentChannel as SocketGuildChannel : place as SocketForumChannel;
         var forum = parent as SocketForumChannel;
         var tags = forum?.Tags.Where(t => tagIds.Contains(t.Id)).Select(t => t.Name).ToList() ?? [];
 
@@ -283,6 +288,14 @@ public class AuditLogService
 
         await _loggingService.LogComponentsToChannel(AuditLogCards.DeletedThreadCard(info, deletedAt), topic: LogTopic.MessageAudit);
     }
+
+    /// <summary>
+    /// The channel that decides whether a deleted thread gets a card: the thread itself when it was cached, else the forum
+    /// that has one of its tags. Null, so no card, when neither is known.
+    /// </summary>
+    internal static IChannel? DeletedThreadPlace(IChannel? cachedThread, IEnumerable<ulong> appliedTags,
+        IEnumerable<(IChannel Forum, IEnumerable<ulong> TagIds)> forums) =>
+        cachedThread ?? forums.FirstOrDefault(f => f.TagIds.Intersect(appliedTags).Any()).Forum;
 
     private async Task<(IUser? DeletedBy, ThreadDeleteAuditLogData? Data)> FindThreadDeleteAudit(SocketGuild guild, ulong threadId)
     {

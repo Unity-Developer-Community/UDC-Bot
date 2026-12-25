@@ -87,3 +87,9 @@ Rejected: a privacy notice by DM on join; a rules gate of the bot's own.
 `GatewayAccess` doesn't ask for the `DirectMessages` intent, so Discord sends the bot nothing that members write to it. Sending a DM needs no intent: `!help`, `!rules`, `!welcome` and reminders still arrive.
 
 Why: nothing needs what members write to the bot in private. The one thing lost is `!` commands typed in a DM. Slash commands are registered for the server, so they never worked there, and some message handlers assume the author is a server member.
+
+## D15 Only public channels are copied elsewhere
+
+The message audit records a deleted or edited message, or a deleted thread, only when `@everyone` can view the channel: an allow or deny for `@everyone` on the channel decides, else the role's server-wide View Channel. The chat of a voice or stage channel is only there for those who may connect, so for one `@everyone` must also have Connect, decided the same way. Discord copies a category's permissions into its channels, so the category isn't checked. A thread follows its parent, and a private thread is never public. A channel or parent that isn't found is not public. A complaint ticket stays out even if its permissions are open. The rule is `LogChannels.IsPublicChannel`.
+
+Why: a copy is read by whoever can read the log channel and lasts as long as the log does, not as long as the channel's own audience. The cost: edits and deletions in staff channels are no longer recorded.
