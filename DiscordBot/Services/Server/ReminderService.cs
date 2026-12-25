@@ -12,6 +12,11 @@ public class ReminderItem
     public ulong UserId { get; set; }
     public string Message { get; set; } = null!;
     public DateTime When { get; set; }
+
+    // Set when no place took it. Not public, so it is neither saved nor exported: a restart tries at once.
+    internal DateTime RetryAt { get; set; }
+
+    internal DateTime NextTry => RetryAt > When ? RetryAt : When;
 }
 
 /// <summary>Why a new reminder isn't accepted.</summary>
@@ -55,6 +60,9 @@ public class ReminderService : IMemberDataStore
     private const int _minDelaySeconds = 30;
     /// <summary>How far ahead a reminder can be set, and so how long its text is stored: a year, leap day included.</summary>
     public static readonly TimeSpan MaxReminderDelay = TimeSpan.FromDays(366);
+    // For a due reminder that no place took: how long until the next try, and how late it is when the bot gives up.
+    private static readonly TimeSpan _retryDelay = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan _giveUpAfter = TimeSpan.FromHours(24);
 
     public ReminderService(DiscordSocketClient client, ILoggingService loggingService, BotSettings settings,
         CancellationTokenSource cts)
@@ -70,8 +78,6 @@ public class ReminderService : IMemberDataStore
 
     private void Initialize()
     {
-        if (IsRunning) return;
-
         LoadReminders();
         if (_reminders == null)
         {
@@ -82,6 +88,11 @@ public class ReminderService : IMemberDataStore
         {
             _loggingService.LogAction($"[{ServiceName}] {PendingLine(_reminders)}", ExtendedLogSeverity.Info);
         }
+        Start();
+    }
+
+    private void Start()
+    {
         IsRunning = true;
         Task.Run(CheckReminders);
     }
@@ -205,7 +216,7 @@ public class ReminderService : IMemberDataStore
             else
             {
                 var userReminders = GetUserReminders(user.Id);
-                if (userReminders.Count < index)
+                if (index < 0 || userReminders.Count < index)
                     return -1;
 
                 _reminders.Remove(userReminders[index - 1]);
@@ -262,60 +273,20 @@ public class ReminderService : IMemberDataStore
 
                 await Task.Delay(1000, _shutdownToken);
 
-                var now = DateTime.Now;
                 // We wait until we know at least one reminder needs to be checked
-                if (now <= _nearestReminder || _reminders.Count <= 0) continue;
+                if (DateTime.Now <= _nearestReminder || _reminders.Count <= 0) continue;
 
-                List<ReminderItem> remindersToCheck;
-                lock (_remindersLock)
-                    remindersToCheck = _reminders.Where(r => r.When <= now).ToList();
-                _hasChangedSinceLastSave = true;
-
-                foreach (ReminderItem reminder in remindersToCheck)
-                {
-                    lock (_remindersLock)
-                    {
-                        // Deleted by its owner while an earlier one was sent.
-                        if (!_reminders.Remove(reminder))
-                            continue;
-                    }
-
-                    var channel = _client.GetChannel(reminder.ChannelId) as SocketTextChannel;
-                    if (channel != null)
-                    {
-                        try
-                        {
-                            if (await ReplyToReminder(channel, reminder))
-                                continue;
-                        }
-                        catch (Exception e)
-                        {
-                            // /remind add works in channels the bot can't read or post in.
-                            await _loggingService.LogChannelAndFile(
-                                $"[{ServiceName}] Couldn't send a reminder in <#{channel.Id}>: {e.Message}",
-                                ExtendedLogSeverity.LowWarning);
-                            continue;
-                        }
-                    }
-                    // If channel is null we get the bot command channel, and send the message there
-                    channel ??= _client.GetChannel(_botCommandsChannel.Id) as SocketTextChannel;
-                    var user = await _client.GetUserAsync(reminder.UserId);
-                    if (user == null) continue;
-
-                    if (channel != null)
-                        await channel.SendMessageAsync(
-                            $"{user.Mention} reminder: \"{reminder.Message}\"", allowedMentions: UsersOnly);
-                }
+                await SendDue(() => DateTime.Now, DeliverReminder);
 
                 // Find the nearest reminder in _reminders and set if there is at least 1 reminder
                 lock (_remindersLock)
                 {
                     if (_reminders.Count > 0)
-                        _nearestReminder = _reminders.Min(x => x.When);
+                        _nearestReminder = _reminders.Min(x => x.NextTry);
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_shutdownToken.IsCancellationRequested)
         {
             // Save any pending changes on shutdown
             if (_hasChangedSinceLastSave)
@@ -323,17 +294,139 @@ public class ReminderService : IMemberDataStore
         }
         catch (Exception e)
         {
-            // Catch and show exception
-            await _loggingService.LogChannelAndFile($"Reminder Service has crashed.\nException Msg: {e.Message}.", ExtendedLogSeverity.Warning);
+            // Before logging, so that !remindersreboot works whatever happens to the log.
             IsRunning = false;
+            await _loggingService.LogChannelAndFile($"Reminder Service has crashed.\nException Msg: {e.Message}.", ExtendedLogSeverity.Warning);
         }
     }
+
+    /// <summary>
+    /// Sends what is due. A reminder leaves the list only once a place took it, or when it is too late to try again.
+    /// </summary>
+    internal async Task SendDue(Func<DateTime> clock, Func<ReminderItem, Task> deliver)
+    {
+        var now = clock();
+        List<ReminderItem> due;
+        lock (_remindersLock)
+            due = _reminders.Where(r => r.NextTry <= now).ToList();
+
+        await SendEach(due,
+            async reminder =>
+            {
+                lock (_remindersLock)
+                {
+                    // Deleted by its owner while an earlier one was sent.
+                    if (!_reminders.Contains(reminder))
+                        return;
+                }
+                await deliver(reminder);
+                Forget(reminder);
+            },
+            (reminder, e) => NotSent(reminder, clock(), e));
+    }
+
+    // It stayed in the list while it was sent, so one that its owner deleted meanwhile doesn't come back.
+    private Task NotSent(ReminderItem reminder, DateTime now, Exception e)
+    {
+        string line;
+        if (now - reminder.When > _giveUpAfter)
+        {
+            Forget(reminder);
+            line = "Gave up on a reminder that is more than a day late";
+        }
+        else
+        {
+            reminder.RetryAt = now + _retryDelay;
+            line = $"Couldn't send a reminder anywhere, trying again in {_retryDelay.TotalMinutes} minutes";
+        }
+        return _loggingService.LogChannelAndFile($"[{ServiceName}] {line}: {e.Message}", ExtendedLogSeverity.Warning);
+    }
+
+    private void Forget(ReminderItem reminder)
+    {
+        lock (_remindersLock)
+        {
+            if (!_reminders.Remove(reminder))
+                return;
+        }
+        _hasChangedSinceLastSave = true;
+    }
+
+    /// <summary>Sends each reminder on its own: one that fails doesn't stop the ones after it.</summary>
+    internal static async Task SendEach(IEnumerable<ReminderItem> reminders, Func<ReminderItem, Task> send,
+        Func<ReminderItem, Exception, Task> failed)
+    {
+        foreach (var reminder in reminders)
+        {
+            try
+            {
+                await send(reminder);
+            }
+            catch (Exception e)
+            {
+                await failed(reminder, e);
+            }
+        }
+    }
+
+    private Task DeliverReminder(ReminderItem reminder) => Deliver(reminder,
+        () => SendInChannel(reminder),
+        text => SendDirectMessage(reminder.UserId, text),
+        SendToBotCommands,
+        line => _loggingService.LogChannelAndFile($"[{ServiceName}] {line}", ExtendedLogSeverity.LowWarning));
+
+    /// <summary>
+    /// Sends a due reminder to the first place that takes it: the channel it was set in, a DM, then a ping in the bot
+    /// commands channel. The ping never holds the text, which others would read there.
+    /// </summary>
+    /// <param name="toChannel">False when the channel no longer exists.</param>
+    internal static async Task Deliver(ReminderItem reminder, Func<Task<bool>> toChannel, Func<string, Task> toDm,
+        Func<string, Task> toBotCommands, Func<string, Task> warn)
+    {
+        try
+        {
+            if (await toChannel())
+                return;
+        }
+        catch (Exception e)
+        {
+            // /remind add works in channels the bot can't read or post in.
+            await warn($"Couldn't send a reminder in <#{reminder.ChannelId}>, trying a DM: {e.Message}");
+        }
+
+        try
+        {
+            await toDm(PlainText(reminder));
+            return;
+        }
+        catch (Exception e)
+        {
+            await warn($"Couldn't send a reminder by DM, pinging in the bot commands channel: {e.Message}");
+        }
+
+        await toBotCommands($"{MentionUtils.MentionUser(reminder.UserId)}, your reminder is due, but I couldn't post it where you set it or send it by DM.");
+    }
+
+    /// <summary>A due reminder that isn't a reply to its message.</summary>
+    private static string PlainText(ReminderItem reminder) =>
+        $"{MentionUtils.MentionUser(reminder.UserId)} reminder: \"{reminder.Message}\"";
 
     // A reminder can't ping a role or everyone, whatever its text says.
     private static AllowedMentions UsersOnly => new(AllowedMentionTypes.Users);
 
+    private async Task<bool> SendInChannel(ReminderItem reminder)
+    {
+        // Asks Discord when the channel isn't cached, as an archived thread isn't.
+        if (await _client.GetChannelAsync(reminder.ChannelId) is not IMessageChannel channel)
+            return false;
+
+        if (!await ReplyToReminder(channel, reminder))
+            await channel.SendMessageAsync(PlainText(reminder), allowedMentions: UsersOnly);
+        return true;
+    }
+
     /// <summary>Replies to the reminder's message; false when that message is gone.</summary>
-    private static async Task<bool> ReplyToReminder(SocketTextChannel channel, ReminderItem reminder)
+    private static async Task<bool> ReplyToReminder(IMessageChannel channel, ReminderItem reminder)
     {
         if (await channel.GetMessageAsync(reminder.MessageId) is not IUserMessage message)
             return false;
@@ -344,9 +437,30 @@ public class ReminderService : IMemberDataStore
         return true;
     }
 
+    private async Task SendDirectMessage(ulong userId, string text)
+    {
+        var user = await _client.GetUserAsync(userId) ?? throw new InvalidOperationException("User not found");
+        await user.SendMessageAsync(text, allowedMentions: UsersOnly);
+    }
+
+    private async Task SendToBotCommands(string text)
+    {
+        if (await _client.GetChannelAsync(_botCommandsChannel.Id) is not IMessageChannel channel)
+            throw new InvalidOperationException("The bot commands channel wasn't found");
+        await channel.SendMessageAsync(text, allowedMentions: UsersOnly);
+    }
+
+    /// <summary>
+    /// Starts the loop again after a crash, with the reminders in memory. The file isn't read: when saving it is what
+    /// failed, it lacks newer reminders and still has ones that were sent. It is written again instead.
+    /// </summary>
     public bool RestartService()
     {
-        Initialize();
+        if (!IsRunning)
+        {
+            _hasChangedSinceLastSave = true;
+            Start();
+        }
         return IsRunning;
     }
 }
