@@ -221,6 +221,7 @@ public class Program
             .AddSingleton<SearchService>()
             .AddSingleton<CurrencyService>()
             .AddSingleton<ReminderService>()
+            .AddSingleton<QuoteService>()
             .AddSingleton<WeatherService>()
             .AddSingleton<AirportService>()
             .AddSingleton<TipService>()
