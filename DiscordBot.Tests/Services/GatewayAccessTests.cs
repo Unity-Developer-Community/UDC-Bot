@@ -8,7 +8,8 @@ namespace DiscordBot.Tests.Services;
 
 public class GatewayAccessTests
 {
-    private const GatewayIntents Privileged = GatewayIntents.MessageContent | GatewayIntents.GuildMembers | GatewayIntents.GuildPresences;
+    // All the bot asks for without the privileged intents. DMs are not among them.
+    private const GatewayIntents Base = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildVoiceStates;
 
     private static readonly GatewayAccess Full = new(IntentState.On, IntentState.On);
 
@@ -17,7 +18,7 @@ public class GatewayAccessTests
     {
         var access = GatewayAccess.From(new BotSettings().PrivilegedIntents);
 
-        Assert.Equal(GatewayIntents.MessageContent | GatewayIntents.GuildMembers, access.Intents & Privileged);
+        Assert.Equal(Base | GatewayIntents.MessageContent | GatewayIntents.GuildMembers, access.Intents);
         Assert.Empty(access.MissingIntentLines());
     }
 
@@ -29,16 +30,8 @@ public class GatewayAccessTests
     {
         var access = GatewayAccess.From(new PrivilegedIntentSettings { MessageContent = content, GuildMembers = members });
 
-        Assert.Equal(expected, access.Intents & Privileged);
-        // Slash commands, the casino, XP and the spam guard's voice check need these whatever happens to the others.
-        Assert.True(access.Intents.HasFlag(GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildVoiceStates));
-    }
-
-    [Fact]
-    public void Intents_DoNotAskForReactions()
-    {
-        Assert.False(Full.Intents.HasFlag(GatewayIntents.GuildMessageReactions));
-        Assert.False(Full.Intents.HasFlag(GatewayIntents.DirectMessageReactions));
+        // Slash commands, the casino, XP and the spam guard's voice check need the base ones whatever happens to the others.
+        Assert.Equal(Base | expected, access.Intents);
     }
 
     [Theory]

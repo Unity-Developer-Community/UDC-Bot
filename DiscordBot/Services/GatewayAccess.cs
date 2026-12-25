@@ -26,10 +26,12 @@ public sealed record GatewayAccess(IntentState MessageContentState, IntentState 
     private const GatewayIntents BaseIntents =
         GatewayIntents.Guilds
         | GatewayIntents.GuildMessages
-        | GatewayIntents.DirectMessages
         | GatewayIntents.GuildVoiceStates;
 
-    /// <summary>Text, embeds and attachments of messages. Always sent for DMs and for messages that mention the bot.</summary>
+    /// <summary>
+    /// Text, embeds and attachments of messages. Discord sends them without it only for messages that mention the bot
+    /// (and for DMs, which the bot doesn't receive).
+    /// </summary>
     public bool MessageContent => MessageContentState == IntentState.On;
 
     /// <summary>The full member list, and join, leave and update events.</summary>

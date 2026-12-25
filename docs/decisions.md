@@ -65,3 +65,9 @@ Rejected: a Prepare/Start interface on every service; moving to `Microsoft.Exten
 Why: the bot keeps about 35 MB of live objects, but after a spike the GC kept the memory committed. In a container with the production limits (768 MiB, half a CPU), the doc-index download spike left the bot at 532 MiB; with these settings it went back to 366 MiB, because the GC compacts and gives memory back when the heap is fragmented. With that download fixed, they still save about 15 MiB and cap what image renders and later downloads leave behind. At the bot's load, the extra pause time doesn't matter.
 
 Rejected: Server GC (more memory, and the pod has half a CPU); `MALLOC_ARENA_MAX` (its gain could not be told apart from GC timing); `InvariantGlobalization` (at most 8 MB, and it changes culture-sensitive behaviour).
+
+## D14 The bot doesn't receive DMs
+
+`GatewayAccess` doesn't ask for the `DirectMessages` intent, so Discord sends the bot nothing that members write to it. Sending a DM needs no intent: `!help`, `!rules`, `!welcome` and reminders still arrive.
+
+Why: nothing needs what members write to the bot in private. The one thing lost is `!` commands typed in a DM. Slash commands are registered for the server, so they never worked there, and some message handlers assume the author is a server member.

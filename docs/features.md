@@ -37,7 +37,7 @@
 
 ## Privileged Intents
 
-Discord must grant the bot two privileged intents, **Message Content** and **Server Members**, and can take them away. `PrivilegedIntents` in the settings says which ones to ask for (both on by default). When Discord refuses the connection because of one (close code 4014), the bot connects again without it; if that happens while it is running, it exits so the container restarts it. It asks again on every start, so nothing needs changing once access is back. The startup report lists what is off and why. Logic in `GatewayAccess`.
+Discord must grant the bot two privileged intents, **Message Content** and **Server Members**, and can take them away. `PrivilegedIntents` in the settings says which ones to ask for (both on by default). When Discord refuses the connection because of one (close code 4014), the bot connects again without it; if that happens while it is running, it exits so the container restarts it. It asks again on every start, so nothing needs changing once access is back. The startup report lists what is off and why. The bot doesn't receive DMs, and still sends the ones members ask for. Logic in `GatewayAccess`.
 
 | Off | Doesn't run | Changes |
 | --- | --- | --- |
