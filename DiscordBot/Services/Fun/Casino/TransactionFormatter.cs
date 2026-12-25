@@ -33,7 +33,8 @@ public class TransactionFormatter
     {
         SocketGuildUser? user = null;
         var userId = transaction.Details?.GetValueOrDefault(transaction.Amount >= 0 ? "from" : "to");
-        if (userId != null) user = guild.GetUser(ulong.Parse(userId));
+        // The ID is blank once that member's data was erased.
+        if (ulong.TryParse(userId, out var id)) user = guild.GetUser(id);
 
         string title = transaction.Amount > 0 ? "Gift Received" : "Gift Sent";
         if (user != null) title = transaction.Amount > 0 ? $"Gift from {user.DisplayName}" : $"Gift to {user.DisplayName}";
@@ -58,7 +59,7 @@ public class TransactionFormatter
         var adminId = transaction.Details?.GetValueOrDefault("admin");
         var action = transaction.Details?.GetValueOrDefault("action");
         SocketGuildUser? admin = null;
-        if (adminId != null) admin = guild.GetUser(ulong.Parse(adminId));
+        if (ulong.TryParse(adminId, out var id)) admin = guild.GetUser(id);
 
         string title = action switch
         {

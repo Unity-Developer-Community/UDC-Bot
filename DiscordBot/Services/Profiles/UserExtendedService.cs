@@ -4,7 +4,7 @@ namespace DiscordBot.Services.Profiles;
 /// May be renamed later.
 /// Current purpose is a cache for user data for "fun" commands which only includes DefaultCity behaviour.
 /// </summary>
-public class UserExtendedService
+public class UserExtendedService : IMemberDataStore
 {
     private readonly DatabaseService _databaseService;
 
@@ -15,6 +15,21 @@ public class UserExtendedService
     {
         _databaseService = databaseService;
     }
+
+    #region Member data
+
+    // Only a cache of the profile row: it has nothing of its own to export or to expire.
+    string IMemberDataStore.ExportName => "CachedCity";
+    IReadOnlyCollection<ulong> IMemberDataStore.MemberIds() => [];
+    object? IMemberDataStore.Export(ulong userId) => null;
+    int IMemberDataStore.Erase(ulong userId)
+    {
+        _cityCachedName.Remove(userId);
+        // Never counted: the city itself goes with the profile row.
+        return 0;
+    }
+
+    #endregion
 
     public async Task<bool> SetUserDefaultCity(IUser user, string city)
     {

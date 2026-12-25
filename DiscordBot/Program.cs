@@ -235,6 +235,9 @@ public class Program
             .AddSingleton<KarmaResetService>()
             .AddSingleton<MemoryLogService>()
             .AddSingleton<LogRetentionService>()
+            .AddSingleton<IMemberDataStore>(sp => sp.GetRequiredService<ReminderService>())
+            .AddSingleton<IMemberDataStore>(sp => sp.GetRequiredService<UserExtendedService>())
+            .AddSingleton<PrivacyService>()
             .BuildServiceProvider();
 
     private static void DeserializeSettings()

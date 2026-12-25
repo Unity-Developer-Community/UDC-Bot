@@ -13,9 +13,11 @@ public class ReminderItem
     public DateTime When { get; set; }
 }
 
-public class ReminderService
+public class ReminderService : IMemberDataStore
 {
     private const string ServiceName = "ReminderService";
+    /// <summary>The name of the reminders in a member's export.</summary>
+    public const string StoreName = "Reminders";
 
     // Bot responds to reminder request, any users who also use this emoji on the message will be pinged when the reminder is triggered.
     public static readonly Emoji BotResponseEmoji = new("✅");
@@ -26,6 +28,8 @@ public class ReminderService
 
     private readonly DiscordSocketClient _client;
     private readonly ILoggingService _loggingService;
+    // Commands, the check loop and data deletion change the list from different threads.
+    private readonly object _remindersLock = new();
     private List<ReminderItem> _reminders = new List<ReminderItem>();
 
     private readonly ChannelInfo _botCommandsChannel;
@@ -79,7 +83,8 @@ public class ReminderService
     // Serialize Reminders to file
     public void SaveReminders()
     {
-        global::DiscordBot.Utils.SerializeUtil.SerializeFile($"{_serverRootPath}/reminders.json", _reminders);
+        lock (_remindersLock)
+            global::DiscordBot.Utils.SerializeUtil.SerializeFile($"{_serverRootPath}/reminders.json", _reminders);
     }
     private void LoadReminders()
     {
@@ -87,7 +92,8 @@ public class ReminderService
     }
     public void AddReminder(ReminderItem reminder)
     {
-        _reminders.Add(reminder);
+        lock (_remindersLock)
+            _reminders.Add(reminder);
         _hasChangedSinceLastSave = true;
 
         // We check if this reminder is sooner than the next one
@@ -97,35 +103,67 @@ public class ReminderService
 
     public bool UserHasTooManyReminders(ulong userId)
     {
-        return _reminders.FindAll(x => x.UserId == userId).Count >= _maxUserReminders;
+        return GetUserReminders(userId).Count >= _maxUserReminders;
     }
 
     public static bool IsTooFarAway(DateTime when, DateTime now) => when - now > MaxReminderDelay;
 
     public List<ReminderItem> GetUserReminders(ulong userId)
     {
-        return _reminders.FindAll(x => x.UserId == userId);
+        lock (_remindersLock)
+            return _reminders.FindAll(x => x.UserId == userId);
     }
 
     public int RemoveReminders(IUser user, int index = 0)
     {
         int count = 0;
-        if (index == 0)
-            count = _reminders.RemoveAll(x => x.UserId == user.Id);
-        else
+        lock (_remindersLock)
         {
-            var userReminders = GetUserReminders(user.Id);
-            if (userReminders.Count < index)
-                return -1;
+            if (index == 0)
+                count = _reminders.RemoveAll(x => x.UserId == user.Id);
+            else
+            {
+                var userReminders = GetUserReminders(user.Id);
+                if (userReminders.Count < index)
+                    return -1;
 
-            _reminders.Remove(userReminders[index - 1]);
-            count = 1;
+                _reminders.Remove(userReminders[index - 1]);
+                count = 1;
+            }
         }
 
         if (count != 0)
             _hasChangedSinceLastSave = true;
         return count;
     }
+
+    #region Member data
+
+    string IMemberDataStore.ExportName => StoreName;
+
+    IReadOnlyCollection<ulong> IMemberDataStore.MemberIds()
+    {
+        lock (_remindersLock)
+            return _reminders.Select(r => r.UserId).ToHashSet();
+    }
+
+    object? IMemberDataStore.Export(ulong userId) => GetUserReminders(userId) is { Count: > 0 } reminders ? reminders : null;
+
+    int IMemberDataStore.Erase(ulong userId)
+    {
+        int count;
+        lock (_remindersLock)
+            count = _reminders.RemoveAll(x => x.UserId == userId);
+        if (count > 0)
+        {
+            // At once, because the check loop stops when it hits an error; the flag is for when this save fails.
+            _hasChangedSinceLastSave = true;
+            SaveReminders();
+        }
+        return count;
+    }
+
+    #endregion
 
     // Check if reminders are due in an async task that loops from the constructor
     private async Task CheckReminders()
@@ -137,8 +175,8 @@ public class ReminderService
                 // We check if there has been a change to the reminders list since the last update.
                 if (_hasChangedSinceLastSave)
                 {
-                    SaveReminders();
                     _hasChangedSinceLastSave = false;
+                    SaveReminders();
                 }
 
                 await Task.Delay(1000, _shutdownToken);
@@ -147,12 +185,19 @@ public class ReminderService
                 // We wait until we know at least one reminder needs to be checked
                 if (now <= _nearestReminder || _reminders.Count <= 0) continue;
 
-                List<ReminderItem> remindersToCheck = _reminders.Where(r => r.When <= now).ToList();
+                List<ReminderItem> remindersToCheck;
+                lock (_remindersLock)
+                    remindersToCheck = _reminders.Where(r => r.When <= now).ToList();
                 _hasChangedSinceLastSave = true;
 
                 foreach (ReminderItem reminder in remindersToCheck)
                 {
-                    _reminders.Remove(reminder);
+                    lock (_remindersLock)
+                    {
+                        // Deleted by its owner while an earlier one was sent.
+                        if (!_reminders.Remove(reminder))
+                            continue;
+                    }
 
                     IUserMessage? message = null;
                     var channel = _client.GetChannel(reminder.ChannelId) as SocketTextChannel;
@@ -195,8 +240,11 @@ public class ReminderService
                 }
 
                 // Find the nearest reminder in _reminders and set if there is at least 1 reminder
-                if (_reminders.Count > 0)
-                    _nearestReminder = _reminders.Min(x => x.When);
+                lock (_remindersLock)
+                {
+                    if (_reminders.Count > 0)
+                        _nearestReminder = _reminders.Min(x => x.When);
+                }
             }
         }
         catch (OperationCanceledException)

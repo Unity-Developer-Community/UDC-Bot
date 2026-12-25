@@ -34,6 +34,7 @@ public sealed class CasinoDatabaseFixture : IAsyncLifetime
             {
                 await Database.CasinoQuery!.TestCasinoConnection();
                 await Database.CasinoQuery!.GetRecentTransactions(1); // created right after the users table
+                await Database.MemberDataQuery.GetDepartures(); // the last statement of the startup
                 return;
             }
             catch when (DateTime.UtcNow < deadline)

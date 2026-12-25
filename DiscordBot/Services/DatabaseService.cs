@@ -62,6 +62,9 @@ public class DatabaseService : ICasinoDatabase
 
     public IBadgeRepo? BadgeQuery => CreateBadgeQuery();
 
+    /// <summary>A member's data over all tables. Throws when the connection string is invalid: erasing must not look like it worked.</summary>
+    public IMemberDataRepo MemberDataQuery => new NpgsqlConnection(ConnectionString).As<IMemberDataRepo>();
+
     public DatabaseService(ILoggingService logging, BotSettings settings, StartupReport? startupReport = null)
     {
         PostgreSQLInsightDbProvider.RegisterProvider();
@@ -207,6 +210,18 @@ public class DatabaseService : ICasinoDatabase
             {
                 await _logging.LogAction(
                     $"[{ServiceName}] Couldn't create the slots jackpot table.\n{e}",
+                    ExtendedLogSeverity.Critical);
+            }
+
+            try
+            {
+                foreach (var statement in MemberDepartureProps.EnsureStatements)
+                    c.ExecuteSql(statement);
+            }
+            catch (Exception e)
+            {
+                await _logging.LogAction(
+                    $"[{ServiceName}] Couldn't create the tables for people who left.\n{e}",
                     ExtendedLogSeverity.Critical);
             }
         });

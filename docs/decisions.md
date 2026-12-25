@@ -74,6 +74,14 @@ Why: it survives restarts without storing anything, and it also clears the cards
 
 Rejected: a JSON file or table of posted cards.
 
+## D10 Leave dates have their own table, and one statement erases a member
+
+`member_departures (userid, leftat)` holds when someone with stored data left. `IMemberDataRepo.EraseMember` is one SQL statement over all tables: it deletes the member's own rows and blanks their ID in the rows of others, including inside the JSON or text of `token_transactions.description`. A service that keeps member data outside the database implements `IMemberDataStore`. Anything new that is stored per member must be added to `EraseMember`, `StoredIds` and the export, or to a store. Profile card images are deleted once they are posted, so there is none to erase.
+
+Why: a column in `users` would miss people who only have casino rows, and would change an existing production table. A single statement can't stop halfway. Other members keep their amounts and dates, because that history is theirs too.
+
+Rejected: a `leftat` column in `users`; deleting both sides of a gift; keeping the ID in other members' rows.
+
 ## D12 The bot doesn't DM new members
 
 A join gets the public welcome message only. The short rules and links that used to arrive by DM are behind `/welcome` and `!welcome`, and Discord's own Rules Screening is what a new member accepts before talking.
