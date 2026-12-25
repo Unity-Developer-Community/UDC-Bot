@@ -23,9 +23,12 @@ public class WeatherService
     }
 
 
+    internal static string WeatherQuery(string city, string apiKey, string unit) =>
+        $"https://api.openweathermap.org/data/2.5/weather?q={Uri.EscapeDataString(city)}&appid={apiKey}&units={unit}";
+
     public async Task<WeatherContainer.Result?> GetWeather(string city, string unit = "metric")
     {
-        var query = $"https://api.openweathermap.org/data/2.5/weather?q={city}&appid={_weatherApiKey}&units={unit}";
+        var query = WeatherQuery(city, _weatherApiKey, unit);
         return await SerializeUtil.LoadUrlDeserializeResult<WeatherContainer.Result>(query);
     }
 

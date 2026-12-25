@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -225,14 +226,10 @@ public class AirportService
         embed.Description = $"Searching {fromAirport.name} to {toAirport.name}";
         await show(embed.Build());
 
-        var daysUntilTuesday = (int)DateTime.Now.DayOfWeek - 2;
-        if (daysUntilTuesday < 0)
-            daysUntilTuesday += 7;
-
-        var flights = await GetFlightInfo(fromAirport.iata_code, toAirport.iata_code, daysUntilTuesday);
+        var flights = await GetFlightInfo(fromAirport.iata_code, toAirport.iata_code, DaysUntilTuesday(DateTime.Now.DayOfWeek));
         if (flights == null || flights.Count == 0)
         {
-            embed.Description += "\\nNo flights found, sorry.";
+            embed.Description += "\nNo flights found, sorry.";
             await show(embed.Build());
             return TimeSpan.FromSeconds(30);
         }
@@ -252,7 +249,7 @@ public class AirportService
         embed.Description += $"\nDuration: {totalDuration}, with {(numberOfStops > 1 ? "at least" : string.Empty)} {numberOfStops} stop{(numberOfStops != 1 ? "s" : string.Empty)}.";
         // embed.Description +=
         //     $"\nSeats remaining: {flight.numberOfBookableSeats}, Bags: {(flight.pricingOptions.includedCheckedBagsOnly ? "Y" : "N")}, OneWay: {(flight.oneWay ? "Y" : "N")}";
-        embed.Description += $"\nDepart: {departTime.at:dd/MM/yy HH:MM}, Arrive: {arriveTime.at:dd/MM/yy HH:MM}";
+        embed.Description += $"\nDepart: {FlightTime(departTime.at)}, Arrive: {FlightTime(arriveTime.at)}";
 
         // string price = $"Base: {flight.price.@base}";
         // foreach (var fee in flight.price.fees)
@@ -274,6 +271,11 @@ public class AirportService
             return TimeSpan.FromSeconds(10);
         }
     }
+
+    /// <summary>How many days from <paramref name="today"/> to the Tuesday flights are searched for: 0 on a Tuesday.</summary>
+    internal static int DaysUntilTuesday(DayOfWeek today) => (DayOfWeek.Tuesday - today + 7) % 7;
+
+    internal static string FlightTime(DateTime at) => at.ToString("dd/MM/yy HH:mm", CultureInfo.InvariantCulture);
 
     #endregion // Flight search
 
