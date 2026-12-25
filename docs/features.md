@@ -24,7 +24,7 @@
 | **Search** | Documentation, manual, and wiki lookups | `SearchModule` | `SearchService` | Feature |
 | **Weather** | Temperature, conditions, air quality, local time via OpenWeatherMap, for a city or a member's default city: `!weather`, `!temp`, `!pollution`, `!time`, `!setcity`, `!removecity`, or `/weather`, `/temperature`, `/pollution`, `/time`, `/city set` and `/city remove` | `WeatherModule`, `WeatherSlashModule` | `WeatherService`, `WeatherCards` | Feature |
 | **Conversion** | Temperature (`/ftoc`, `/ctof`) and currency conversion (`/curr` with code autocomplete, plus the `!curr` text command) | `ConvertSlashModule`, `ConvertModule` | `CurrencyService` | Feature |
-| **Flight Data** | Airport and flight lookups | `AirportModule` | `AirportService` | Feature |
+| **Flight Data** | Airport and flight lookups, in the bot commands and general channels: `!fly` or `/fly` | `AirportModule`, `AirportSlashModule` | `AirportService` | Feature |
 | **Reminders** | Persistent scheduled reminders with natural time parsing | `ReminderModule` | `ReminderService` | Feature |
 | **Quotes** | Quote a message by ID into the current channel | `QuoteModule` | — | Feature |
 | **Rules** | Server/global rules and channel listings | `RulesModule` | — | Feature |
