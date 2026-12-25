@@ -17,6 +17,8 @@ public class TipService
 {
     private const string ServiceName = "TipService";
     private const string DatabaseName = "tips.json";
+    // Discord's limit.
+    private const int MaxFilesPerMessage = 10;
 
     private readonly BotSettings _settings;
     private readonly ILoggingService _loggingService;
@@ -389,34 +391,66 @@ public class TipService
         user.HasRoleGroup(_settings.Roles.Moderator) || user.HasRoleGroup(_settings.Roles.TipsUser);
 
     /// <summary>
-    /// What to post for these tips, counting a request for each. The embed is null when they are all images.
+    /// The messages to post for these tips, counting a request for each. A message's embed is null when it only has images.
     /// </summary>
-    public (Embed? Card, List<FileAttachment> Files) Reply(IReadOnlyList<Tip> tips)
+    public IReadOnlyList<(Embed? Card, List<FileAttachment> Files)> Reply(IReadOnlyList<Tip> tips)
     {
-        foreach (var tip in tips)
-            tip.Requests++;
-
-        var isAnyTextTips = tips.Any(tip => !string.IsNullOrEmpty(tip.Content));
-        var builder = new EmbedBuilder();
-        if (isAnyTextTips)
-        {
-            // Loop through tips in order, have dot point list of the .Content property in an embed
-            builder
-                .WithTitle("Tip List")
-                .WithDescription("Here are the tips for your keywords:");
-            foreach (var tip in tips)
-            {
-                builder.AddField(tip.Keywords.Count == 1 ? tip.Keywords[0] : "Multiple Keywords", tip.Content);
-            }
-        }
-
-        var attachments = tips
+        var cards = TextCards(tips);
+        var files = tips
             .Where(tip => tip.ImagePaths != null && tip.ImagePaths.Any())
             .SelectMany(tip => tip.ImagePaths)
             .Select(imagePath => new FileAttachment(GetTipPath(imagePath)))
+            .Chunk(MaxFilesPerMessage)
             .ToList();
 
-        return (isAnyTextTips || attachments.Count == 0 ? builder.Build() : null, attachments);
+        var messages = Enumerable.Range(0, Math.Max(cards.Count, files.Count))
+            .Select(i => (cards.ElementAtOrDefault(i), files.ElementAtOrDefault(i)?.ToList() ?? []))
+            .ToList();
+
+        // Counted last, so a reply that can't be built isn't a request.
+        foreach (var tip in tips)
+            tip.Requests++;
+
+        return messages;
+    }
+
+    /// <summary>
+    /// The text tips in order, each a field in a list. A tip too long for a field gets a card of its own, whose text can be
+    /// as long as a message, and so as any tip. One card per message: Discord's length limit is for all cards in it.
+    /// </summary>
+    private static List<Embed?> TextCards(IReadOnlyList<Tip> tips)
+    {
+        var cards = new List<Embed?>();
+        EmbedBuilder? list = null;
+
+        // An image tip has no text, and Discord refuses a field without a value.
+        foreach (var tip in tips.Where(tip => !string.IsNullOrWhiteSpace(tip.Content)))
+        {
+            var name = tip.Keywords.Count == 1 ? tip.Keywords[0] : "Multiple Keywords";
+            if (tip.Content.Length > EmbedFieldBuilder.MaxFieldValueLength)
+            {
+                FinishList();
+                cards.Add(new EmbedBuilder().WithTitle(name).WithDescription(tip.Content).Build());
+                continue;
+            }
+
+            if (list != null && (list.Fields.Count == EmbedBuilder.MaxFieldCount
+                                 || list.Length + name.Length + tip.Content.Length > EmbedBuilder.MaxEmbedLength))
+                FinishList();
+            list ??= new EmbedBuilder()
+                .WithTitle("Tip List")
+                .WithDescription("Here are the tips for your keywords:");
+            list.AddField(name, tip.Content);
+        }
+        FinishList();
+        return cards;
+
+        void FinishList()
+        {
+            if (list != null)
+                cards.Add(list.Build());
+            list = null;
+        }
     }
 
     /// <summary>The tips matching <paramref name="keywords"/>, or all of them when there are none.</summary>

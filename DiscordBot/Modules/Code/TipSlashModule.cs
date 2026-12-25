@@ -27,11 +27,13 @@ public class TipSlashModule : InteractionModuleBase<SocketInteractionContext>
 
         await Context.Interaction.DeferAndRunAsync("tip find", async () =>
         {
-            var (card, attachments) = TipService.Reply(tips);
-            if (attachments.Count > 0)
-                await FollowupWithFilesAsync(attachments, embed: card);
-            else
-                await FollowupAsync(embed: card);
+            foreach (var (card, attachments) in TipService.Reply(tips))
+            {
+                if (attachments.Count > 0)
+                    await FollowupWithFilesAsync(attachments, embed: card);
+                else
+                    await FollowupAsync(embed: card);
+            }
 
             if (tips.Count > 1)
                 await FollowupAsync($"-# Tip ID {string.Join(" ", tips.Select(t => t.Id))}");

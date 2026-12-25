@@ -34,11 +34,13 @@ public class TipModule : ModuleBase
             return;
         }
 
-        var (card, attachments) = TipService.Reply(tips);
-        if (attachments.Count > 0)
-            await Context.Channel.SendFilesAsync(attachments, embed: card);
-        else
-            await ReplyAsync(embed: card);
+        foreach (var (card, attachments) in TipService.Reply(tips))
+        {
+            if (attachments.Count > 0)
+                await Context.Channel.SendFilesAsync(attachments, embed: card);
+            else
+                await ReplyAsync(embed: card);
+        }
 
         if (tips.Count > 1)
         {
