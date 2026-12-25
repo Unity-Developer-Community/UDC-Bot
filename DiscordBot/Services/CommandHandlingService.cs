@@ -11,16 +11,6 @@ using PreconditionGroupResult = Discord.Commands.PreconditionGroupResult;
 
 namespace DiscordBot.Services;
 
-public class CommandHistoryInfo
-{
-    public string Command { get; set; } = null!;
-    public string User { get; set; } = null!;
-    public ulong UserId { get; set; }
-    public string Channel { get; set; } = null!;
-    public DateTime Time { get; set; }
-    public string? Error { get; set; } = string.Empty;
-}
-
 public class CommandHandlingService
 {
     private const string ServiceName = "CommandHandlingService";
@@ -39,10 +29,6 @@ public class CommandHandlingService
     // Tuple of string moduleName, bool orderByName = false, bool includeArgs = true, bool includeModuleName = true for a dictionary
     private readonly Dictionary<(string moduleName, bool orderByName, bool includeArgs, bool includeModuleName), string> _commandList = new();
     private readonly Dictionary<(string moduleName, bool orderByName, bool includeArgs, bool includeModuleName), List<string>> _commandListMessages = new();
-
-    // A Collection to store the command history
-    private const int MaxCommandHistory = 200;
-    private readonly List<CommandHistoryInfo> _commandHistory = new List<CommandHistoryInfo>(MaxCommandHistory);
 
     public CommandHandlingService(
         DiscordSocketClient client,
@@ -247,10 +233,7 @@ public class CommandHandlingService
         var result = await _commandService.ExecuteAsync(context, argPos, _services);
 
         if (result.IsSuccess)
-        {
-            AddToCommandHistory(message);
             return;
-        }
 
         // If the whole message is only ! or ? or space
         if (message.Content.All(letter => letter is '!' or '?' or ' '))
@@ -266,7 +249,6 @@ public class CommandHandlingService
                 return;
         }
 
-        AddToCommandHistory(message, resultString);
         await context.Channel.SendMessageAsync(resultString).DeleteAfterSeconds(10)!;
     }
 
@@ -279,28 +261,10 @@ public class CommandHandlingService
             // Execute the command and retrieve the result.
             IResult result = await _interactionService.ExecuteCommandAsync(ctx, _services);
             //TODO maybe do something if result is anything but success
-
-            // TODO: (James) Need to "AddToCommandHistory" for interactions
         }
         catch (Exception ex)
         {
             LoggingService.LogToConsole(ex.ToString(), LogSeverity.Error);
         }
     }
-
-    public void AddToCommandHistory(SocketUserMessage message, string? error = default)
-    {
-        _commandHistory.Add(new CommandHistoryInfo()
-        {
-            Command = message.Content,
-            User = message.Author.Username,
-            UserId = message.Author.Id,
-            Channel = message.Channel.Name,
-            Error = error == null ? error : string.Empty,
-            Time = DateTime.Now
-        });
-        if (_commandHistory.Count > MaxCommandHistory)
-            _commandHistory.RemoveAt(0);
-    }
-
 }

@@ -153,7 +153,6 @@ A:
 
 - Use the logging system: `LoggingService.LogToConsole(message, ExtendedLogSeverity.Info)`
 - Set breakpoints in your IDE when running the bot locally
-- Check the command history in `CommandHandlingService`
 
 **Q: My command isn't working**
 A: Common issues:
