@@ -82,11 +82,9 @@ public class WelcomeService
         }
     }
 
+    // No DM on join: Discord's Developer Policy doesn't allow messaging members who didn't ask for it.
     private async Task UserJoined(SocketGuildUser user)
     {
-        // Send them the Welcome DM first.
-        await DMFormattedWelcome(user);
-
         var socketTextChannel = _client.GetChannel(_settings.Channels.General.Id) as SocketTextChannel;
         await _databaseService.GetOrAddUser(user);
 

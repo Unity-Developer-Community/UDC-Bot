@@ -66,6 +66,14 @@ Why: the bot keeps about 35 MB of live objects, but after a spike the GC kept th
 
 Rejected: Server GC (more memory, and the pod has half a CPU); `MALLOC_ARENA_MAX` (its gain could not be told apart from GC timing); `InvariantGlobalization` (at most 8 MB, and it changes culture-sensitive behaviour).
 
+## D12 The bot doesn't DM new members
+
+A join gets the public welcome message only. The short rules and links that used to arrive by DM are behind `/welcome` and `!welcome`, and Discord's own Rules Screening is what a new member accepts before talking.
+
+Why: Discord's Developer Policy forbids contacting users without their permission and names unsolicited DMs.
+
+Rejected: a privacy notice by DM on join; a rules gate of the bot's own.
+
 ## D14 The bot doesn't receive DMs
 
 `GatewayAccess` doesn't ask for the `DirectMessages` intent, so Discord sends the bot nothing that members write to it. Sending a DM needs no intent: `!help`, `!rules`, `!welcome` and reminders still arrive.
