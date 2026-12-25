@@ -3,6 +3,16 @@ using DiscordBot.Settings;
 
 namespace DiscordBot.Services.Fun.Casino;
 
+/// <summary>How a gift went.</summary>
+public enum GiftResult
+{
+    Sent,
+    /// <summary>Also the answer to a gift of nothing or to yourself, which callers refuse themselves.</summary>
+    NotEnoughTokens,
+    /// <summary>The sender's casino account is younger than <c>Casino.GiftMinAccountAgeDays</c>.</summary>
+    AccountTooNew,
+}
+
 public class CasinoService
 {
     private const string ServiceName = "CasinoService";
@@ -52,18 +62,26 @@ public class CasinoService
         }
     }
 
-    public async Task<bool> TransferTokens(string fromUserId, string toUserId, long amount)
+    /// <summary>When <paramref name="user"/>'s casino account is old enough to gift tokens.</summary>
+    public DateTime GiftsAllowedFrom(CasinoUser user) =>
+        DateTime.SpecifyKind(user.CreatedAt, DateTimeKind.Utc).AddDays(_settings.Casino.GiftMinAccountAgeDays);
+
+    public async Task<GiftResult> TransferTokens(string fromUserId, string toUserId, long amount)
     {
         var casinoQuery = _databaseService.CasinoQuery ?? throw new InvalidOperationException("Casino database is not available");
         // The statement moves both sides at once, which would touch one row twice for a self-transfer.
         if (amount <= 0 || fromUserId == toUserId)
-            return false;
+            return GiftResult.NotEnoughTokens;
 
-        await GetOrCreateCasinoUser(fromUserId);
+        var sender = await GetOrCreateCasinoUser(fromUserId);
+        // So that deleting your data and starting again gives no tokens to pass on (docs/decisions.md D13).
+        if (_settings.Casino.GiftMinAccountAgeDays > 0 && GiftsAllowedFrom(sender) > DateTime.UtcNow)
+            return GiftResult.AccountTooNew;
+
         await GetOrCreateCasinoUser(toUserId);
 
         if (await casinoQuery.TransferTokens(fromUserId, toUserId, amount, DateTime.UtcNow) is null)
-            return false;
+            return GiftResult.NotEnoughTokens;
 
         // Record transactions
         await RecordTransaction(fromUserId, -amount, TransactionKind.Gift, new Dictionary<string, string>
@@ -75,7 +93,7 @@ public class CasinoService
             ["from"] = fromUserId
         });
 
-        return true;
+        return GiftResult.Sent;
     }
 
     /// <summary>

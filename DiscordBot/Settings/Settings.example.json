@@ -50,7 +50,8 @@
     "StartingTokens": 1000,
     "AllowedChannels": [],
     "DailyRewardTokens": 100,
-    "DailyRewardIntervalSeconds": 86400
+    "DailyRewardIntervalSeconds": 86400,
+    "GiftMinAccountAgeDays": 30
   },
 
   "Birthday": {

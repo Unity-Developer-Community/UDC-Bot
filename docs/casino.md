@@ -206,7 +206,7 @@ A balance is never read and written back as a total: two changes for the same pl
 | --- | --- | --- |
 | `AdjustTokens` | `CasinoService.UpdateUserTokens`: table-game payouts, slots payouts, admin add | Adds a signed amount, stops at 0 |
 | `TryDebitTokens` | `CasinoService.TryReserveTokens`: the slots bet | Subtracts only when the balance covers it |
-| `TransferTokens` | `/casino tokens gift` | Debits the sender and credits the receiver in one statement, locking both rows in user ID order so opposite gifts cannot deadlock |
+| `TransferTokens` | `/casino tokens gift` | Debits the sender and credits the receiver in one statement, locking both rows in user ID order so opposite gifts cannot deadlock. Before it, `CasinoService.TransferTokens` refuses a sender whose casino account is younger than `Casino.GiftMinAccountAgeDays` (`docs/decisions.md` D13) |
 | `ClaimDailyReward` | `/casino tokens daily` and the web casino's header button (`CasinoHub.ClaimDailyReward`) | Pays only when the last claim is old enough, so a double claim pays once |
 
 The slots bet is taken with `TryDebitTokens` before the spin. The payout is credited at settlement and one `Game` transaction records the net result. A spin that fails before settlement gives the bet back without a history row; a failed settlement of a win keeps the bet taken and logs the payout owed. The admin `set` command is the one absolute write, by intent. `CasinoServiceTests` runs these against a real PostgreSQL started with Testcontainers.

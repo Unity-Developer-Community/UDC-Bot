@@ -96,6 +96,18 @@ public class BotSettingsValidationTests
         Assert.Contains(errors, e => e.Contains("StartingTokens"));
     }
 
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(30, false)]
+    public void CasinoGiftMinAccountAgeDays_MustNotBeNegative(int days, bool error)
+    {
+        var settings = CreateValid();
+        settings.Casino = new CasinoSettings { Enabled = true, GiftMinAccountAgeDays = days };
+        var (errors, _) = settings.Validate();
+        Assert.Equal(error, errors.Any(e => e.Contains("GiftMinAccountAgeDays")));
+    }
+
     [Fact]
     public void IntroductionWatchEnabled_ZeroDelay_Warning()
     {

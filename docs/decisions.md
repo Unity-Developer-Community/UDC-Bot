@@ -98,6 +98,16 @@ Why: Discord's Developer Policy forbids contacting users without their permissio
 
 Rejected: a privacy notice by DM on join; a rules gate of the bot's own.
 
+## D13 A new casino account can't gift for 30 days
+
+`CasinoService.TransferTokens` refuses a gift while the sender's casino account (`casino_users.createdat`) is younger than `Casino.GiftMinAccountAgeDays` (30; 0 turns the limit off). Only the sender is checked, so gifts to new players work.
+
+Why: `/privacy delete` removes the casino account, and the next casino command makes a new one with the starting tokens. Without the limit, deleting and starting again would give tokens to pass on as often as wanted. The new account has today's date, so the bot needs no memory of who deleted. `/admin casino reset` deletes every account, so gifting then stops for everyone for 30 days.
+
+Left open: two people can still move tokens by losing a Rock Paper Scissors or poker game on purpose. It takes an accomplice and a game each time, for play tokens, and closing it would keep new players out of games with others.
+
+Rejected: checking the age of the Discord account, which is old for someone who deletes and starts again; keeping a list of who deleted their data, even hashed.
+
 ## D14 The bot doesn't receive DMs
 
 `GatewayAccess` doesn't ask for the `DirectMessages` intent, so Discord sends the bot nothing that members write to it. Sending a DM needs no intent: `!help`, `!rules`, `!welcome` and reminders still arrive.

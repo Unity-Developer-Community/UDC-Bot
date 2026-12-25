@@ -22,7 +22,8 @@ public sealed class CasinoDatabaseFixture : IAsyncLifetime
     {
         await _container.StartAsync();
 
-        Settings = new BotSettings { DbConnectionString = _container.GetConnectionString() };
+        // Most tests gift from an account they have just made.
+        Settings = new BotSettings { DbConnectionString = _container.GetConnectionString(), Casino = { GiftMinAccountAgeDays = 0 } };
         Database = new DatabaseService(new QuietLogging(), Settings);
         Casino = new CasinoService(Database, new QuietLogging(), Settings);
 
@@ -46,6 +47,9 @@ public sealed class CasinoDatabaseFixture : IAsyncLifetime
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+
+    /// <summary>A casino on the same database, with the limits it ships with.</summary>
+    public CasinoService CasinoWithDefaults() => new(Database, new QuietLogging(), new BotSettings());
 
     private sealed class QuietLogging : ILoggingService
     {
@@ -152,7 +156,7 @@ public class CasinoServiceTests(CasinoDatabaseFixture db) : IClassFixture<Casino
             Casino.TransferTokens(sender, firstReceiver, 100),
             Casino.TransferTokens(sender, secondReceiver, 100));
 
-        Assert.Single(results, r => r);
+        Assert.Single(results, r => r == GiftResult.Sent);
         Assert.Equal(0, await Balance(sender));
         Assert.Equal(100, await Balance(firstReceiver) + await Balance(secondReceiver));
     }
@@ -169,7 +173,7 @@ public class CasinoServiceTests(CasinoDatabaseFixture db) : IClassFixture<Casino
             : Casino.TransferTokens(second, first, 1));
         var results = await Task.WhenAll(gifts);
 
-        Assert.All(results, Assert.True);
+        Assert.All(results, r => Assert.Equal(GiftResult.Sent, r));
         Assert.Equal(10_000 - 20 * 3 + 20 * 1, await Balance(first));
         Assert.Equal(10_000 + 20 * 3 - 20 * 1, await Balance(second));
     }
@@ -183,7 +187,7 @@ public class CasinoServiceTests(CasinoDatabaseFixture db) : IClassFixture<Casino
 
         var results = await Task.WhenAll(senders.Select(s => Casino.TransferTokens(s, receiver, 10)));
 
-        Assert.All(results, Assert.True);
+        Assert.All(results, r => Assert.Equal(GiftResult.Sent, r));
         Assert.Equal(200, await Balance(receiver));
     }
 
@@ -203,7 +207,7 @@ public class CasinoServiceTests(CasinoDatabaseFixture db) : IClassFixture<Casino
         var sender = await NewUser(100);
         var receiver = await NewUser(5);
 
-        Assert.True(await Casino.TransferTokens(sender, receiver, 30));
+        Assert.Equal(GiftResult.Sent, await Casino.TransferTokens(sender, receiver, 30));
 
         Assert.Equal(70, await Balance(sender));
         Assert.Equal(35, await Balance(receiver));
@@ -215,7 +219,7 @@ public class CasinoServiceTests(CasinoDatabaseFixture db) : IClassFixture<Casino
         var sender = await NewUser(10);
         var receiver = await NewUser(5);
 
-        Assert.False(await Casino.TransferTokens(sender, receiver, 11));
+        Assert.Equal(GiftResult.NotEnoughTokens, await Casino.TransferTokens(sender, receiver, 11));
 
         Assert.Equal(10, await Balance(sender));
         Assert.Equal(5, await Balance(receiver));
@@ -226,10 +230,60 @@ public class CasinoServiceTests(CasinoDatabaseFixture db) : IClassFixture<Casino
     {
         var user = await NewUser(10);
 
-        Assert.False(await Casino.TransferTokens(user, user, 5));
+        Assert.Equal(GiftResult.NotEnoughTokens, await Casino.TransferTokens(user, user, 5));
 
         Assert.Equal(10, await Balance(user));
     }
+
+    private async Task<string> UserCreated(TimeSpan ago)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var created = DateTime.UtcNow - ago;
+        await Repo.InsertCasinoUser(new CasinoUser
+            { UserID = id, Tokens = 100, CreatedAt = created, UpdatedAt = created, LastDailyReward = created });
+        return id;
+    }
+
+    [Theory]
+    [InlineData(-1, GiftResult.AccountTooNew)]
+    [InlineData(1, GiftResult.Sent)]
+    public async Task AGift_NeedsAnAccountOfThirtyDays(int minutesOver, GiftResult expected)
+    {
+        var sender = await UserCreated(TimeSpan.FromDays(30) + TimeSpan.FromMinutes(minutesOver));
+        var receiver = await NewUser(0);
+
+        Assert.Equal(expected, await db.CasinoWithDefaults().TransferTokens(sender, receiver, 10));
+
+        var moved = expected == GiftResult.Sent ? 10 : 0;
+        Assert.Equal(100 - moved, await Balance(sender));
+        Assert.Equal(moved, await Balance(receiver));
+    }
+
+    // Only the sender's age counts.
+    [Fact]
+    public async Task AGiftToANewAccount_IsSent()
+    {
+        var sender = await UserCreated(TimeSpan.FromDays(31));
+
+        Assert.Equal(GiftResult.Sent,
+            await db.CasinoWithDefaults().TransferTokens(sender, Guid.NewGuid().ToString("N"), 10));
+    }
+
+    [Fact]
+    public async Task ARefusedGift_MakesNoAccountForTheReceiver()
+    {
+        var receiver = Guid.NewGuid().ToString("N");
+
+        Assert.Equal(GiftResult.AccountTooNew,
+            await db.CasinoWithDefaults().TransferTokens(Guid.NewGuid().ToString("N"), receiver, 10));
+
+        Assert.Null(await Repo.GetCasinoUser(receiver));
+    }
+
+    // The fixture's limit is 0.
+    [Fact]
+    public async Task WithoutALimit_ANewAccountCanGift() =>
+        Assert.Equal(GiftResult.Sent, await Casino.TransferTokens(await NewUser(10), await NewUser(0), 10));
 
     [Fact]
     public async Task ConcurrentDailyClaims_PayOnce()

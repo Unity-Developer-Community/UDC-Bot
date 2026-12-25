@@ -172,9 +172,10 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
                 return;
             }
 
-            var success = await CasinoService.TransferTokens(Context.User.Id.ToString(), targetUser.Id.ToString(), amount);
+            var senderId = Context.User.Id.ToString();
+            var result = await CasinoService.TransferTokens(senderId, targetUser.Id.ToString(), amount);
 
-            if (success)
+            if (result == GiftResult.Sent)
             {
                 var embed = new EmbedBuilder()
                     .WithTitle("🎁 Tokens Gifted Successfully")
@@ -185,6 +186,13 @@ public partial class CasinoSlashModule : InteractionModuleBase<SocketInteraction
                 await Context.Interaction.FollowupAsync(embed: embed);
 
                 await LoggingService.LogChannelAndFile($"Token Gift: {Context.User.Username} gifted {amount} tokens to {targetUser.Username}");
+            }
+            else if (result == GiftResult.AccountTooNew)
+            {
+                var from = CasinoService.GiftsAllowedFrom(await CasinoService.GetOrCreateCasinoUser(senderId));
+                await Context.Interaction.FollowupAsync(
+                    $"⏳ Your casino account is new. You can gift tokens from {TimestampTag.FromDateTime(from, TimestampTagStyles.ShortDateTime)}.",
+                    ephemeral: true);
             }
             else
             {

@@ -50,6 +50,21 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
     #region Erase
 
     [Fact]
+    public async Task Erase_StartsTheGiftLimitAgain()
+    {
+        ulong gone = NewId(), friend = NewId();
+        var casino = _db.CasinoWithDefaults();
+        var created = DateTime.UtcNow.AddDays(-31);
+        await _db.Database.CasinoQuery!.InsertCasinoUser(new CasinoUser
+            { UserID = gone.ToString(), Tokens = 100, CreatedAt = created, UpdatedAt = created, LastDailyReward = created });
+        Assert.Equal(GiftResult.Sent, await casino.TransferTokens(gone.ToString(), friend.ToString(), 10));
+
+        await _privacy.EraseOnRequestAsync(gone);
+
+        Assert.Equal(GiftResult.AccountTooNew, await casino.TransferTokens(gone.ToString(), friend.ToString(), 10));
+    }
+
+    [Fact]
     public async Task Erase_RemovesOwnRows_AndKeepsTheOtherPartysHistoryWithoutTheId()
     {
         ulong gone = NewId(), friend = NewId();
@@ -315,6 +330,16 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
     #endregion
 
     #region Reminders and the command
+
+    [Theory]
+    [InlineData(30, true)]
+    [InlineData(0, false)]
+    public void DeleteWarning_MentionsTheGiftLimitWhenThereIsOne(int days, bool mentioned)
+    {
+        var warning = PrivacySlashModule.DeleteWarning(new BotSettings { Casino = { GiftMinAccountAgeDays = days } });
+
+        Assert.Equal(mentioned, warning.Description.Contains($"can't gift tokens for its first {days} days"));
+    }
 
     [Fact]
     public async Task Reminders_AreExportedAndErasedFromTheFile()

@@ -83,6 +83,8 @@ public class BotSettings
 
         if (Casino.Enabled && Casino.StartingTokens < 0)
             errors.Add("Casino.StartingTokens is negative");
+        if (Casino.Enabled && Casino.GiftMinAccountAgeDays < 0)
+            errors.Add("Casino.GiftMinAccountAgeDays is negative (use 0 to turn the limit off)");
 
         if (ImageSpamGuard.Enabled)
         {
@@ -209,6 +211,8 @@ public class CasinoSettings
     public int GameTimeoutMinutes { get; set; } = 5;
     public long DailyRewardTokens { get; set; } = 100;
     public int DailyRewardIntervalSeconds { get; set; } = 86400;
+    /// <summary>How old a casino account must be before it can gift tokens. 0 turns the limit off.</summary>
+    public int GiftMinAccountAgeDays { get; set; } = 30;
 }
 
 public class BirthdaySettings

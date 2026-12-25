@@ -67,6 +67,8 @@ public class PrivacySlashModule : InteractionModuleBase<SocketInteractionContext
 
     internal static Embed DeleteWarning(BotSettings settings)
     {
+        var days = settings.Casino.GiftMinAccountAgeDays;
+        var giftLimit = days > 0 ? $"- A new casino account can't gift tokens for its first {days} days.\n" : "";
         return new EmbedBuilder()
             .WithTitle("Delete your data?")
             .WithColor(Color.Red)
@@ -74,6 +76,7 @@ public class PrivacySlashModule : InteractionModuleBase<SocketInteractionContext
                 "This deletes your XP, level, karma, city, birthday, casino balance and transactions, badges and reminders. " +
                 "**It can't be undone**, and nobody can give your progress back.\n\n" +
                 "- Finish any open casino game first.\n" +
+                giftLimit +
                 "- Other members keep their own history, without your ID in it.\n" +
                 $"- Logs and database backups that mention you are not changed. {LogsExpire(settings)}\n" +
                 "- If you keep chatting, you start again from zero: the bot stores XP for active members.\n\n" +
