@@ -3,7 +3,6 @@ using Discord.Commands;
 using DiscordBot.Attributes;
 using DiscordBot.Services;
 using DiscordBot.Services.Moderation;
-using DiscordBot.Settings;
 
 // ReSharper disable all UnusedMember.Local
 namespace DiscordBot.Modules.Code;
@@ -14,20 +13,9 @@ public class TipModule : ModuleBase
     #region Dependency Injection
 
     public CommandHandlingService CommandHandlingService { get; set; } = null!;
-    public BotSettings Settings { get; set; } = null!;
     public TipService TipService { get; set; } = null!;
 
     #endregion
-
-    private bool IsAuthorized(IUser user)
-    {
-        if (user.HasRoleGroup(Settings.Roles.Moderator))
-            return true;
-        if (user.HasRoleGroup(Settings.Roles.TipsUser))
-            return true;
-
-        return false;
-    }
 
     [Command("Tip")]
     [Summary("Find and provide pre-authored tips (images or text) by their keywords.")]
@@ -35,7 +23,7 @@ public class TipModule : ModuleBase
     public async Task Tip(params string[] keywords)
     {
         var user = Context.Message.Author;
-        if (!IsAuthorized(user))
+        if (!TipService.CanUseTips(user))
             return;
 
         var terms = string.Join(",", keywords);
@@ -46,44 +34,11 @@ public class TipModule : ModuleBase
             return;
         }
 
-        foreach (var tip in tips)
-            tip.Requests++;
-
-        var isAnyTextTips = tips.Any(tip => !string.IsNullOrEmpty(tip.Content));
-        var builder = new EmbedBuilder();
-        if (isAnyTextTips)
-        {
-            // Loop through tips in order, have dot point list of the .Content property in an embed
-            builder
-                .WithTitle("Tip List")
-                .WithDescription("Here are the tips for your keywords:");
-            foreach (var tip in tips)
-            {
-                builder.AddField(tip.Keywords.Count == 1 ? tip.Keywords[0] : "Multiple Keywords", tip.Content);
-            }
-        }
-
-        var attachments = tips
-            .Where(tip => tip.ImagePaths != null && tip.ImagePaths.Any())
-            .SelectMany(tip => tip.ImagePaths)
-            .Select(imagePath => new FileAttachment(TipService.GetTipPath(imagePath)))
-            .ToList();
-
+        var (card, attachments) = TipService.Reply(tips);
         if (attachments.Count > 0)
-        {
-            if (isAnyTextTips)
-            {
-                await Context.Channel.SendFilesAsync(attachments, embed: builder.Build());
-            }
-            else
-            {
-                await Context.Channel.SendFilesAsync(attachments);
-            }
-        }
+            await Context.Channel.SendFilesAsync(attachments, embed: card);
         else
-        {
-            await ReplyAsync(embed: builder.Build());
-        }
+            await ReplyAsync(embed: card);
 
         if (tips.Count > 1)
         {
@@ -150,91 +105,22 @@ public class TipModule : ModuleBase
     public async Task ListTips(params string[] keywords)
     {
         var user = Context.Message.Author;
-        if (!IsAuthorized(user))
+        if (!TipService.CanUseTips(user))
             return;
 
-        int floodCount = 20;
-
-        List<Tip>? tips = null;
-        if (keywords?.Length > 0)
+        var listing = TipService.List(keywords ?? []);
+        if (listing.Refusal != null)
         {
-            var terms = string.Join(",", keywords);
-            tips = TipService.GetTips(terms);
-            if (tips.Count == 0)
-            {
-                await ReplyAsync("No tips for the keywords provided were found.").DeleteAfterSeconds(5)!;
-                return;
-            }
-            if (tips.Count >= floodCount)
-            {
-                await ReplyAsync($"Total of {tips.Count} tips found for the keywords provided; refine your search.").DeleteAfterSeconds(5)!;
-                return;
-            }
-        }
-        else
-        {
-            tips = TipService.GetAllTips().OrderBy(t => t.Id).ToList();
-            if (tips.Count >= floodCount)
-            {
-                var terms = new HashSet<string>();
-                foreach (var tip in tips)
-                    foreach (var term in tip.Keywords)
-                        terms.Add(term);
-                await ReplyAsync($"Total of {tips.Count} tips found, add one or more keywords to narrow the search.");
-                var termList = new List<string>();
-                foreach (var tip in terms.OrderBy(k => k))
-                    termList.Add(tip);
-                floodCount = 150;
-                while (termList.Count > 0)
-                {
-                    int count = termList.Count;
-                    if (count > floodCount)
-                        count = floodCount - 10;
-                    string keywordList = "Keywords: ";
-                    for (int i = 0; i < count; i++)
-                    {
-                        keywordList += $"`{termList[0]}`, ";
-                        termList.RemoveAt(0);
-                    }
-                    keywordList = keywordList.Substring(0, keywordList.Length - 2);
-                    await ReplyAsync(keywordList);
-                    if (termList.Count > 0)
-                        await Task.Delay(500);
-                }
-                return;
-            }
+            await ReplyAsync(listing.Refusal).DeleteAfterSeconds(5)!;
+            return;
         }
 
-        int chunkCount = 10;
-        int chunkTime = 1500;
-        bool first = true;
-
-        while (tips.Count > 0)
+        for (var i = 0; i < listing.Pages.Count; i++)
         {
-            var builder = new EmbedBuilder();
-            if (first)
-            {
-                builder
-                    .WithTitle("List of Tips")
-                    .WithDescription("Tips available for the following keywords:");
-                first = false;
-            }
-
-            int chunk = 0;
-            while (tips.Count > 0 && chunk < chunkCount)
-            {
-                string keywordlist = string.Join("`, `", tips[0].Keywords.OrderBy(k => k));
-                string images = String.Concat(
-                        Enumerable.Repeat(" :frame_photo:",
-                     tips[0].ImagePaths.Count).ToArray());
-                builder.AddField($"ID: {tips[0].Id} {images}", $"`{keywordlist}`");
-                tips.RemoveAt(0);
-                chunk++;
-            }
-
-            await ReplyAsync(embed: builder.Build());
-            if (tips.Count > 0)
-                await Task.Delay(chunkTime);
+            var (text, embed) = listing.Pages[i];
+            if (i > 0)
+                await Task.Delay(embed != null ? 1500 : 500);
+            await ReplyAsync(text, embed: embed);
         }
     }
 

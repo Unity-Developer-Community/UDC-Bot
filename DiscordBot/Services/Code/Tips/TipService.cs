@@ -10,6 +10,9 @@ using Newtonsoft.Json;
 
 namespace DiscordBot.Services.Code.Tips;
 
+/// <summary>The messages of a tip list, or why there are none.</summary>
+public sealed record TipListing(string? Refusal, IReadOnlyList<(string? Text, Embed? Embed)> Pages);
+
 public class TipService
 {
     private const string ServiceName = "TipService";
@@ -379,5 +382,97 @@ public class TipService
 #endif
 
         return found;
+    }
+
+    /// <summary>Only moderators and tip helpers post and list tips.</summary>
+    public bool CanUseTips(IUser user) =>
+        user.HasRoleGroup(_settings.Roles.Moderator) || user.HasRoleGroup(_settings.Roles.TipsUser);
+
+    /// <summary>
+    /// What to post for these tips, counting a request for each. The embed is null when they are all images.
+    /// </summary>
+    public (Embed? Card, List<FileAttachment> Files) Reply(IReadOnlyList<Tip> tips)
+    {
+        foreach (var tip in tips)
+            tip.Requests++;
+
+        var isAnyTextTips = tips.Any(tip => !string.IsNullOrEmpty(tip.Content));
+        var builder = new EmbedBuilder();
+        if (isAnyTextTips)
+        {
+            // Loop through tips in order, have dot point list of the .Content property in an embed
+            builder
+                .WithTitle("Tip List")
+                .WithDescription("Here are the tips for your keywords:");
+            foreach (var tip in tips)
+            {
+                builder.AddField(tip.Keywords.Count == 1 ? tip.Keywords[0] : "Multiple Keywords", tip.Content);
+            }
+        }
+
+        var attachments = tips
+            .Where(tip => tip.ImagePaths != null && tip.ImagePaths.Any())
+            .SelectMany(tip => tip.ImagePaths)
+            .Select(imagePath => new FileAttachment(GetTipPath(imagePath)))
+            .ToList();
+
+        return (isAnyTextTips || attachments.Count == 0 ? builder.Build() : null, attachments);
+    }
+
+    /// <summary>The tips matching <paramref name="keywords"/>, or all of them when there are none.</summary>
+    public TipListing List(string[] keywords) => keywords.Length > 0
+        ? Listing(GetTips(string.Join(",", keywords)), searched: true)
+        : Listing(GetAllTips().OrderBy(t => t.Id).ToList(), searched: false);
+
+    /// <summary>
+    /// A search shows fewer than 20 tips. Without one, 20 or more are too many to list, so their keywords are shown.
+    /// </summary>
+    internal static TipListing Listing(IReadOnlyList<Tip> tips, bool searched)
+    {
+        const int floodCount = 20;
+        const int keywordsPerMessage = 150;
+        var pages = new List<(string? Text, Embed? Embed)>();
+
+        if (searched)
+        {
+            if (tips.Count == 0)
+                return new TipListing("No tips for the keywords provided were found.", pages);
+            if (tips.Count >= floodCount)
+                return new TipListing($"Total of {tips.Count} tips found for the keywords provided; refine your search.", pages);
+        }
+        else if (tips.Count >= floodCount)
+        {
+            pages.Add(($"Total of {tips.Count} tips found, add one or more keywords to narrow the search.", null));
+            var termList = tips.SelectMany(t => t.Keywords).Distinct().OrderBy(k => k).ToList();
+            while (termList.Count > 0)
+            {
+                var count = termList.Count > keywordsPerMessage ? keywordsPerMessage - 10 : termList.Count;
+                pages.Add(($"Keywords: {string.Join(", ", termList.Take(count).Select(term => $"`{term}`"))}", null));
+                termList.RemoveRange(0, count);
+            }
+            return new TipListing(null, pages);
+        }
+
+        foreach (var chunk in tips.Chunk(10))
+        {
+            var builder = new EmbedBuilder();
+            if (pages.Count == 0)
+            {
+                builder
+                    .WithTitle("List of Tips")
+                    .WithDescription("Tips available for the following keywords:");
+            }
+
+            foreach (var tip in chunk)
+            {
+                var keywordlist = string.Join("`, `", tip.Keywords.OrderBy(k => k));
+                var images = string.Concat(Enumerable.Repeat(" :frame_photo:", tip.ImagePaths.Count));
+                builder.AddField($"ID: {tip.Id} {images}", $"`{keywordlist}`");
+            }
+
+            pages.Add((null, builder.Build()));
+        }
+
+        return new TipListing(null, pages);
     }
 }
