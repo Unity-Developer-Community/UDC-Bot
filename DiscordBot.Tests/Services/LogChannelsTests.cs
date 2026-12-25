@@ -65,4 +65,15 @@ public class LogChannelsTests
         Assert.False(LogChannels.IsLogChannel(channels, Member));
         Assert.False(LogChannels.IsLogChannel(channels, 0));
     }
+
+    [Fact]
+    public void SweptChannels_LogChannelsAndAutoMod_EachOnce()
+    {
+        var channels = Channels(member: Member, audit: Audit, moderation: Announce);
+        channels.AutoMod = Info(6);
+
+        Assert.Equal([("BotAnnouncement", Announce), ("MemberLog", Member), ("MessageAudit", Audit), ("AutoMod", 6ul)],
+            LogChannels.SweptChannels(channels));
+        Assert.Empty(LogChannels.SweptChannels(new ChannelSettings()));
+    }
 }

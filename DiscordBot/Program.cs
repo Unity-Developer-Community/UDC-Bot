@@ -162,6 +162,7 @@ public class Program
         _services.GetRequiredService<KarmaService>();
         _services.GetRequiredService<KarmaResetService>();
         _services.GetRequiredService<MemoryLogService>();
+        _services.GetRequiredService<LogRetentionService>();
         _services.GetRequiredService<UpdateService>();
 
         // The first slots render loads the art and builds the palette (about 2.7 s): do it now, not on a player's first spin.
@@ -195,6 +196,7 @@ public class Program
             .AddSingleton<CommandHandlingService>()
             .AddSingleton<LogChannels>()
             .AddSingleton<StartupReport>()
+            .AddSingleton<LogFiles>()
             .AddSingleton<ILoggingService, LoggingService>()
             .AddSingleton<DatabaseService>()
             .AddSingleton<ICasinoDatabase>(sp => sp.GetRequiredService<DatabaseService>())
@@ -230,6 +232,7 @@ public class Program
             .AddSingleton<SlotsService>()
             .AddSingleton<KarmaResetService>()
             .AddSingleton<MemoryLogService>()
+            .AddSingleton<LogRetentionService>()
             .BuildServiceProvider();
 
     private static void DeserializeSettings()

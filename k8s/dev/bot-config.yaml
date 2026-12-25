@@ -90,5 +90,12 @@ data:
                 "Mixed": { "Enabled": true, "Channels": 6 },
                 "WindowMinutes": 15,
                 "TimeoutHours": 24
+            },
+
+            "LogRetention": {
+                "Enabled": true,
+                "DryRun": true,
+                "Days": 30,
+                "MaxDeletesPerRun": 500
             }
         }

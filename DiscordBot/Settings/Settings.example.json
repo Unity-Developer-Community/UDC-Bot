@@ -105,5 +105,13 @@
     "CommandCleanupBots": [
       { "Prefix": "w!", "BotId": 536991182035746816 }
     ]
+  },
+
+  /* Days also applies to the log files, always. The rest is for the hourly sweep that deletes the bot's own old messages from its log channels and the AutoMod channel: DryRun only counts them. Deletions can't be undone. */
+  "LogRetention": {
+    "Enabled": false,
+    "DryRun": true,
+    "Days": 30,
+    "MaxDeletesPerRun": 500
   }
 }

@@ -25,6 +25,7 @@ public class BotSettings
     public MemberLogSettings MemberLog { get; set; } = new();
     public UnityNewsSettings UnityNews { get; set; } = new();
     public AuditLogSettings AuditLog { get; set; } = new();
+    public LogRetentionSettings LogRetention { get; set; } = new();
 
     /// <summary>For the startup report: <c>On: casino, birthdays. Off: introduction watch.</c></summary>
     public string FeatureSummary()
@@ -35,6 +36,7 @@ public class BotSettings
             ("birthdays", Birthday.Enabled),
             ("image spam guard", ImageSpamGuard.Enabled),
             ("introduction watch", IntroductionWatch.Enabled),
+            (LogRetention.DryRun ? "log channel clean-up (dry run)" : "log channel clean-up", LogRetention.Enabled),
             ("username cards", MemberLog.UsernameChanges),
             ("display-name cards", MemberLog.DisplayNameChanges),
             ("blog discussion cards", UnityNews.BlogDiscussionCard),
@@ -103,6 +105,14 @@ public class BotSettings
 
         if (AuditLog.EffectiveCommandCleanupBots.Any(bot => string.IsNullOrWhiteSpace(bot.Prefix) || bot.BotId == 0))
             warnings.Add("AuditLog.CommandCleanupBots has an entry without a Prefix or BotId; it is ignored");
+
+        // The log files use Days whether or not the channel sweep is on.
+        if (LogRetention.Days < 1)
+            errors.Add("LogRetention.Days must be at least 1");
+        else if (LogRetention.Days > LogRetentionSettings.PublishedDays)
+            warnings.Add($"LogRetention.Days is above {LogRetentionSettings.PublishedDays}, the period the privacy policy promises");
+        if (LogRetention is { Enabled: true, MaxDeletesPerRun: < 1 })
+            errors.Add("LogRetention.MaxDeletesPerRun must be at least 1");
 
         return (errors, warnings);
     }
@@ -305,6 +315,24 @@ public class AuditLogSettings
         [new CommandCleanupBot { Prefix = "w!", BotId = 536991182035746816 }];
 
     public IReadOnlyList<CommandCleanupBot> EffectiveCommandCleanupBots => CommandCleanupBots ?? DefaultCommandCleanupBots;
+}
+
+/// <summary>
+/// How long logs are kept. <see cref="Days"/> always applies to the log files; the other settings are for the hourly sweep that
+/// deletes the bot's own messages from its log channels and the AutoMod channel.
+/// </summary>
+public class LogRetentionSettings
+{
+    /// <summary>What the privacy policy promises.</summary>
+    public const int PublishedDays = 30;
+
+    /// <summary>Turns the channel sweep on.</summary>
+    public bool Enabled { get; set; } = false;
+    /// <summary>The sweep only counts what it would delete, without a limit, and logs it. Deletions can't be undone.</summary>
+    public bool DryRun { get; set; } = true;
+    public int Days { get; set; } = PublishedDays;
+    /// <summary>Limit per hourly run over all channels; the rest waits for the next run.</summary>
+    public int MaxDeletesPerRun { get; set; } = 500;
 }
 
 public class CommandCleanupBot

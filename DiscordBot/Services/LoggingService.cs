@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using System.IO;
 using Discord.WebSocket;
 using DiscordBot.Settings;
 
@@ -58,32 +57,13 @@ public class LoggingService : ILoggingService
 
     private readonly LogChannels _logChannels;
     private readonly StartupReport _startupReport;
+    private readonly LogFiles _files;
 
-    // Configuration
-    private const long MaxLogSize = 1024 * 1024 * 2; // 2MB
-    private const long FileCheckInterval = 1000 * 60 * 60 * 1; // 1 Hour
-
-    // Where backup files go
-    private readonly string _backupLogFilePath;
-
-    private readonly string _logFilePath; // Normal Logs
-
-    private DateTime _lastFileCheck;
-
-    public LoggingService(BotSettings settings, StartupReport startupReport, LogChannels logChannels)
+    public LoggingService(BotSettings settings, StartupReport startupReport, LogChannels logChannels, LogFiles files)
     {
+        _files = files;
         _logChannels = logChannels;
         _startupReport = startupReport;
-
-        // Paths
-        _backupLogFilePath = settings.ServerRootPath + @"/log_backups/";
-        _logFilePath = settings.ServerRootPath + @"/log.txt";
-
-        if (!Directory.Exists(_backupLogFilePath))
-        {
-            Directory.CreateDirectory(_backupLogFilePath);
-            LogToConsole($"[{ServiceName}] Created backup log directory", ExtendedLogSeverity.Info);
-        }
 
         if (settings.Channels.BotAnnouncement == null)
             LogToConsole($"[{ServiceName}] Error: Logging Channel not set in settings.json", LogSeverity.Error);
@@ -118,17 +98,13 @@ public class LoggingService : ILoggingService
         return await logChannel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
     }
 
-    public async Task LogToFile(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info)
-    {
-        PrepareLogFile(_logFilePath);
-        await File.AppendAllTextAsync(_logFilePath,
-            $"[{ConsistentDateTimeFormat()}] - [{severity}] - {message} {Environment.NewLine}");
-    }
+    public Task LogToFile(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info) =>
+        _files.AppendAsync($"[{severity}] - {message}");
 
     // Returns DateTime.Now in format: d/M/yy HH:mm:ss
     public static string ConsistentDateTimeFormat()
     {
-        return DateTime.Now.ToString("d/M/yy HH:mm:ss");
+        return LogFiles.Stamp(DateTime.Now);
     }
 
     // Logs DiscordNet specific messages, this shouldn't be used for normal logging
@@ -137,28 +113,6 @@ public class LoggingService : ILoggingService
         var text = message.Exception is null ? message.Message : $"{message.Message} {message.Exception}".TrimStart();
         LogToConsole($"{message.Source} | {text}", message.Severity.ToExtended());
         return Task.CompletedTask;
-    }
-
-    private void PrepareLogFile(string path)
-    {
-        if (DateTime.Now - _lastFileCheck < TimeSpan.FromMilliseconds(FileCheckInterval))
-            return;
-
-        _lastFileCheck = DateTime.Now;
-        if (new FileInfo(path).Length > MaxLogSize)
-        {
-            // Rename the file, add the year, month and day it was created, and the year month and day it was backed up (SHORT year
-            var backupPath = $"{_backupLogFilePath}log_F{File.GetCreationTime(path):yyMMdd}_T{DateTime.Now:yyMMdd}.txt";
-            File.Move(path, backupPath);
-            LogToConsole($"[{ServiceName}] Log file was backed up to {backupPath}", ExtendedLogSeverity.Info);
-        }
-
-        if (!File.Exists(path))
-        {
-            File.Create(path).Dispose();
-            File.AppendAllText(path, $"[{ConsistentDateTimeFormat()}] - Log file was started. {Environment.NewLine}");
-            LogToConsole($"[{ServiceName}] Log file was started", ExtendedLogSeverity.Info);
-        }
     }
 
     #region Console Messages

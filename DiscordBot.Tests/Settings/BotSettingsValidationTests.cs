@@ -285,4 +285,41 @@ public class BotSettingsValidationTests
         Assert.DoesNotContain(warnings, w => w.Contains("UnityDiscussion"));
         Assert.True(new UnityNewsSettings().BlogDiscussionCard);
     }
+
+    [Theory]
+    [InlineData(0, false, true, false)]
+    [InlineData(-1, true, true, false)]
+    [InlineData(1, true, false, false)]
+    [InlineData(30, true, false, false)]
+    [InlineData(31, false, false, true)]
+    public void LogRetentionDays_BelowOneIsAnError_AboveThirtyWarns(int days, bool enabled, bool error, bool warning)
+    {
+        var settings = CreateValid();
+        settings.LogRetention = new LogRetentionSettings { Days = days, Enabled = enabled };
+
+        var (errors, warnings) = settings.Validate();
+
+        Assert.Equal(error, errors.Any(e => e.Contains("LogRetention.Days")));
+        Assert.Equal(warning, warnings.Any(w => w.Contains("LogRetention.Days")));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void LogRetentionLimit_BelowOne_ErrorWhenEnabled(bool enabled, bool error)
+    {
+        var settings = CreateValid();
+        settings.LogRetention = new LogRetentionSettings { MaxDeletesPerRun = 0, Enabled = enabled };
+
+        Assert.Equal(error, settings.Validate().Errors.Any(e => e.Contains("MaxDeletesPerRun")));
+    }
+
+    [Fact]
+    public void LogRetention_DefaultsDeleteNothing()
+    {
+        var settings = new LogRetentionSettings();
+        Assert.False(settings.Enabled);
+        Assert.True(settings.DryRun);
+        Assert.Equal(30, settings.Days);
+    }
 }

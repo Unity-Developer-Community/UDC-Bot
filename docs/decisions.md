@@ -1,6 +1,6 @@
 # Decisions
 
-Next ID: D9
+Next ID: D16
 
 ## D1 Karma resets run in the bot, not in the database
 
@@ -65,6 +65,14 @@ Rejected: a Prepare/Start interface on every service; moving to `Microsoft.Exten
 Why: the bot keeps about 35 MB of live objects, but after a spike the GC kept the memory committed. In a container with the production limits (768 MiB, half a CPU), the doc-index download spike left the bot at 532 MiB; with these settings it went back to 366 MiB, because the GC compacts and gives memory back when the heap is fragmented. With that download fixed, they still save about 15 MiB and cap what image renders and later downloads leave behind. At the bot's load, the extra pause time doesn't matter.
 
 Rejected: Server GC (more memory, and the pod has half a CPU); `MALLOC_ARENA_MAX` (its gain could not be told apart from GC timing); `InvariantGlobalization` (at most 8 MB, and it changes culture-sensitive behaviour).
+
+## D9 Log messages expire by their ID, without a list of what the bot posted
+
+Logs have one retention period, 30 days (`LogRetention.Days`), for log messages in Discord and for log files. `LogSweeper` finds expired messages by asking Discord for the messages before a cutoff ID, because a message ID holds its creation time, and deletes the ones the bot wrote that aren't pinned. What a run leaves is kept in memory only, so the first run after a start reads each channel's whole history.
+
+Why: it survives restarts without storing anything, and it also clears the cards posted before the feature existed, which a list would miss. Single deletes, because Discord's bulk delete refuses messages older than 14 days. It reads over REST because the gateway's message cache can have gaps after a reconnect.
+
+Rejected: a JSON file or table of posted cards.
 
 ## D12 The bot doesn't DM new members
 

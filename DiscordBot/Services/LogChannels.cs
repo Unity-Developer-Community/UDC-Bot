@@ -37,6 +37,18 @@ public sealed class LogChannels(DiscordSocketClient client, BotSettings settings
     /// <summary>True for <c>BotAnnouncement</c> and every configured topic channel: the bot's own log channels, whose messages are never logged.</summary>
     public bool IsLogChannel(ulong channelId) => IsLogChannel(_channels, channelId);
 
+    /// <summary>The channels whose old bot messages are deleted, each once: the log channels and the AutoMod channel, which gets the image spam alerts.</summary>
+    internal static IReadOnlyList<(string Name, ulong Id)> SweptChannels(ChannelSettings channels) =>
+        new (string Name, ulong Id)[]
+        {
+            (nameof(channels.BotAnnouncement), channels.BotAnnouncement?.Id ?? 0),
+            (nameof(channels.MemberLog), channels.MemberLog?.Id ?? 0),
+            (nameof(channels.MessageAudit), channels.MessageAudit?.Id ?? 0),
+            (nameof(channels.Startup), channels.Startup?.Id ?? 0),
+            (nameof(channels.ModerationLog), channels.ModerationLog?.Id ?? 0),
+            (nameof(channels.AutoMod), channels.AutoMod?.Id ?? 0),
+        }.Where(c => c.Id != 0).DistinctBy(c => c.Id).ToList();
+
     /// <summary>The configured ID for <paramref name="topic"/> when <paramref name="exists"/> finds it, else the <c>BotAnnouncement</c> ID, else 0.</summary>
     internal static ulong ResolveId(ChannelSettings channels, LogTopic topic, Func<ulong, bool> exists)
     {
