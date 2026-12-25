@@ -6,8 +6,6 @@ namespace CasinoWeb.Logging;
 /// <summary>Sends the casino services' log lines to ASP.NET logging (console, collected by Loki). It never posts to the Discord log channel.</summary>
 public sealed class WebLoggingService(ILogger<WebLoggingService> logger) : ILoggingService
 {
-    public void LogXp(string channel, string user, float baseXp, float bonusXp, float xpReduce, int totalXp) { }
-
     public Task Log(LogBehaviour behaviour, string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
     {
         logger.Log(ToLevel(severity), "{Message}", message);

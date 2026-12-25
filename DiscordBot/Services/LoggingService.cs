@@ -67,7 +67,6 @@ public class LoggingService : ILoggingService
     private readonly string _backupLogFilePath;
 
     private readonly string _logFilePath; // Normal Logs
-    private readonly string _logXpFilePath; // XP Logs
 
     private DateTime _lastFileCheck;
 
@@ -79,7 +78,6 @@ public class LoggingService : ILoggingService
         // Paths
         _backupLogFilePath = settings.ServerRootPath + @"/log_backups/";
         _logFilePath = settings.ServerRootPath + @"/log.txt";
-        _logXpFilePath = settings.ServerRootPath + @"/logXP.txt";
 
         if (!Directory.Exists(_backupLogFilePath))
         {
@@ -125,13 +123,6 @@ public class LoggingService : ILoggingService
         PrepareLogFile(_logFilePath);
         await File.AppendAllTextAsync(_logFilePath,
             $"[{ConsistentDateTimeFormat()}] - [{severity}] - {message} {Environment.NewLine}");
-    }
-
-    public void LogXp(string channel, string user, float baseXp, float bonusXp, float xpReduce, int totalXp)
-    {
-        PrepareLogFile(_logXpFilePath);
-        File.AppendAllText(_logXpFilePath,
-            $"[{ConsistentDateTimeFormat()}] - {user} gained {totalXp}xp (base: {baseXp}, bonus : {bonusXp}, reduce : {xpReduce}) in channel {channel} {Environment.NewLine}");
     }
 
     // Returns DateTime.Now in format: d/M/yy HH:mm:ss
@@ -244,8 +235,6 @@ public class LoggingService : ILoggingService
 /// </remarks>
 public interface ILoggingService
 {
-    void LogXp(string channel, string user, float baseXp, float bonusXp, float xpReduce, int totalXp);
-
     /// <summary>
     /// Standard logging, this will log to console, channel and file depending on the behaviour.
     /// </summary>

@@ -6,7 +6,6 @@ namespace DiscordBot.Services.Profiles;
 public class XpService
 {
     private readonly DatabaseService _databaseService;
-    private readonly ILoggingService _loggingService;
 
     private readonly Dictionary<ulong, DateTime> _xpCooldown;
     private readonly List<ulong> _noXpChannels;
@@ -17,11 +16,10 @@ public class XpService
     private readonly int _xpMinCooldown;
     private readonly int _xpMaxCooldown;
 
-    public XpService(DiscordSocketClient client, DatabaseService databaseService, ILoggingService loggingService,
+    public XpService(DiscordSocketClient client, DatabaseService databaseService,
         BotSettings settings, UserSettings userSettings)
     {
         _databaseService = databaseService;
-        _loggingService = loggingService;
         _rand = new Random();
         _xpCooldown = new Dictionary<ulong, DateTime>();
 
@@ -73,9 +71,6 @@ public class XpService
             var xpGain = (int)Math.Round((baseXp + bonusXp) * reduceXp);
 
             await query.UpdateXp(userId.ToString(), user.Exp + (long)xpGain);
-
-            _loggingService.LogXp(messageParam.Channel.Name, messageParam.Author.Username, baseXp, bonusXp, reduceXp,
-                xpGain);
 
             await LevelUp(messageParam, userId);
         });

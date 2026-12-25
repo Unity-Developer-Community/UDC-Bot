@@ -221,8 +221,6 @@ public sealed class RecordingLoggingService : ILoggingService
 {
     public List<(ExtendedLogSeverity Severity, string Message)> Lines { get; } = [];
 
-    public void LogXp(string channel, string user, float baseXp, float bonusXp, float xpReduce, int totalXp) { }
-
     public Task Log(LogBehaviour behaviour, string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
     {
         lock (Lines)

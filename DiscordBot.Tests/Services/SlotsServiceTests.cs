@@ -105,7 +105,6 @@ public class SlotsServiceTests
     private sealed class FakeLogging : ILoggingService
     {
         public List<string> Messages { get; } = [];
-        public void LogXp(string channel, string user, float baseXp, float bonusXp, float xpReduce, int totalXp) { }
 
         public Task Log(LogBehaviour behaviour, string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
         {

@@ -284,7 +284,7 @@ public class ImageSpamRuleSettings
     public int Channels { get; set; }
 }
 
-/// <summary>Which name-change cards the member log posts. Every name change is still written to the log file.</summary>
+/// <summary>Which name-change cards the member log posts. The others are not recorded anywhere.</summary>
 public class MemberLogSettings
 {
     /// <summary>Username changes. Rare, so worth a card.</summary>

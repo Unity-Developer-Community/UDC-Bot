@@ -7,8 +7,8 @@ namespace DiscordBot.Services.Server;
 
 /// <summary>
 /// Posts join, leave and name-change cards to the member-log channel, or to bot-announcement when
-/// that isn't set. <see cref="MemberLogSettings"/> picks which name changes get a card; every name
-/// change is written to the log file. The layouts are in <see cref="MemberLogCards"/>.
+/// that isn't set. <see cref="MemberLogSettings"/> picks which name changes get a card; name changes
+/// are never written to a file. The layouts are in <see cref="MemberLogCards"/>.
 /// </summary>
 public class MemberLogService
 {
@@ -394,15 +394,11 @@ public class MemberLogService
     }
 
     /// <summary>
-    /// Writes every change to the log file, then posts a card for the kinds the settings allow, or
+    /// Posts a card for the kinds of name change the settings allow, or
     /// edits the user's card from the last <see cref="NameChangeTracker.Window"/>.
     /// </summary>
     private async Task LogNameChanges(SocketGuildUser member, IReadOnlyList<NameChangeTracker.Change> changes)
     {
-        foreach (var change in changes)
-            await _loggingService.Log(LogBehaviour.File,
-                $"User {change.Kind} Changed - `{change.Before}` -> `{change.After}` - ID : `{member.Id}`");
-
         var shown = changes.Where(c => CardEnabled(c.Kind)).ToList();
         if (shown.Count == 0)
             return;
