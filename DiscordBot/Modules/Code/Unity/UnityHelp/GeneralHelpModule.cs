@@ -33,7 +33,7 @@ public class GeneralHelpModule : ModuleBase
 
     private async Task respondFailure(string errorMessage)
     {
-        await (ReplyAsync(errorMessage).DeleteAfterSeconds(30) ?? Task.CompletedTask);
+        await (ReplyAsync(errorMessage, allowedMentions: AllowedMentions.None).DeleteAfterSeconds(30) ?? Task.CompletedTask);
         await Context.Message.DeleteCommandMessageAsync(BotDeletions, TimeSpan.FromSeconds(30));
     }
 }

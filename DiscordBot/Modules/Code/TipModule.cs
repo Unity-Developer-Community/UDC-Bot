@@ -122,7 +122,7 @@ public class TipModule : ModuleBase
             var (text, embed) = listing.Pages[i];
             if (i > 0)
                 await Task.Delay(embed != null ? 1500 : 500);
-            await ReplyAsync(text, embed: embed);
+            await ReplyAsync(text, embed: embed, allowedMentions: AllowedMentions.None);
         }
     }
 

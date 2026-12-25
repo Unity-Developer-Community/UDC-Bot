@@ -44,7 +44,7 @@ public class ReminderModule : ModuleBase
             }
             else
             {
-                await (ReplyAsync($"You can't mention users in a reminder.\n`{message}`").DeleteAfterSeconds(seconds: 5) ?? Task.CompletedTask);
+                await (ReplyAsync($"You can't mention users in a reminder.\n`{message}`", allowedMentions: AllowedMentions.None).DeleteAfterSeconds(seconds: 5) ?? Task.CompletedTask);
                 return;
             }
         }

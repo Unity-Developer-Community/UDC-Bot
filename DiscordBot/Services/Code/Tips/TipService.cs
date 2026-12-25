@@ -250,7 +250,7 @@ public class TipService
         await CommitTipDatabase();
 
         string keywords = string.Join("`, `", tip.Keywords);
-        await message.Channel.SendMessageAsync($"Removed a tip with keywords `{keywords}`.");
+        await message.Channel.SendMessageAsync($"Removed a tip with keywords `{keywords}`.", allowedMentions: AllowedMentions.None);
     }
 
     public async Task ReplaceTip(IUserMessage message, Tip tip, string content)

@@ -214,7 +214,7 @@ public class WeatherModule : ModuleBase
 
         // Otherwise respond and return false
         var uname = user.GetUserPreferredName();
-        await ReplyAsync($"User {uname} does not have a default city set.");
+        await ReplyAsync($"User {uname} does not have a default city set.", allowedMentions: AllowedMentions.None);
         return false;
     }
 
@@ -232,12 +232,12 @@ public class WeatherModule : ModuleBase
         var (exists, result) = await WeatherService.CityExists(fullCityName);
         if (!exists || result is null)
         {
-            await ReplyAsync($"Sorry, {uname}, but I couldn't find a city with that name.").DeleteAfterSeconds(30)!;
+            await ReplyAsync($"Sorry, {uname}, but I couldn't find a city with that name.", allowedMentions: AllowedMentions.None).DeleteAfterSeconds(30)!;
             await Context.Message.DeleteCommandMessageAsync(BotDeletions);
             return;
         }
         await UserExtendedService.SetUserDefaultCity(Context.User, result.name);
-        await ReplyAsync($"{uname}, your default city has been set to {result.name}.");
+        await ReplyAsync($"{uname}, your default city has been set to {result.name}.", allowedMentions: AllowedMentions.None);
     }
 
     [Command("RemoveCity"), Priority(100)]
@@ -248,12 +248,12 @@ public class WeatherModule : ModuleBase
         var uname = Context.User.GetUserPreferredName();
         if (!await UserExtendedService.DoesUserHaveDefaultCity(Context.User))
         {
-            await ReplyAsync($"{uname}, you don't have a default city set.").DeleteAfterSeconds(30)!;
+            await ReplyAsync($"{uname}, you don't have a default city set.", allowedMentions: AllowedMentions.None).DeleteAfterSeconds(30)!;
             await Context.Message.DeleteCommandMessageAsync(BotDeletions);
             return;
         }
         await UserExtendedService.RemoveUserDefaultCity(Context.User);
-        await ReplyAsync($"{uname}, your default city has been removed.");
+        await ReplyAsync($"{uname}, your default city has been removed.", allowedMentions: AllowedMentions.None);
     }
 
     #endregion City Settings

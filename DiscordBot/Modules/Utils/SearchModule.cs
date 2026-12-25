@@ -83,7 +83,7 @@ public class SearchModule : ModuleBase
 
         if (article.url == null)
         {
-            await ReplyAsync(SearchService.NoArticles(query));
+            await ReplyAsync(SearchService.NoArticles(query), allowedMentions: AllowedMentions.None);
             return;
         }
 

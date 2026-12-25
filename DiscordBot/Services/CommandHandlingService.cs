@@ -233,7 +233,8 @@ public class CommandHandlingService
                 return;
         }
 
-        await context.Channel.SendMessageAsync(resultString).DeleteAfterSeconds(10)!;
+        // An error can quote what the member typed.
+        await context.Channel.SendMessageAsync(resultString, allowedMentions: AllowedMentions.None).DeleteAfterSeconds(10)!;
     }
 
     private async Task HandleInteraction(SocketInteraction arg)
