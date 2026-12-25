@@ -1,4 +1,7 @@
 ﻿using System.Diagnostics;
+using Discord.Commands;
+using Discord.Interactions;
+using Discord.Net;
 using Discord.WebSocket;
 using DiscordBot.Settings;
 
@@ -110,9 +113,56 @@ public class LoggingService : ILoggingService
     // Logs DiscordNet specific messages, this shouldn't be used for normal logging
     public static Task DiscordNetLogger(LogMessage message)
     {
-        var text = message.Exception is null ? message.Message : $"{message.Message} {message.Exception}".TrimStart();
-        LogToConsole($"{message.Source} | {text}", message.Severity.ToExtended());
+        LogToConsole($"{message.Source} | {DescribeDiscordNet(message)}", message.Severity.ToExtended());
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// An error in an event handler, or in Discord.Net's handling of what Discord sent, is logged without its message,
+    /// which can quote what a member typed. Its connection errors keep theirs: they say why the connection dropped.
+    /// </summary>
+    internal static string DescribeDiscordNet(LogMessage message)
+    {
+        if (message.Exception is not { } e)
+            return message.Message;
+        // Discord.Net's own words for those two.
+        var canQuote = message.Message is { } text && (text.EndsWith("handler has thrown an unhandled exception.")
+                                                       || text.StartsWith("Error handling "));
+        return $"{message.Message} {(canQuote ? Describe(e) : e.ToString())}".TrimStart();
+    }
+
+    // Errors in ! commands, slash commands and other interactions.
+    public static Task CommandLogger(LogMessage message)
+    {
+        LogToConsole($"{message.Source} | {DescribeWithoutMessage(message)}", message.Severity.ToExtended());
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The command that failed, and <see cref="Describe"/> of its error.</summary>
+    internal static string DescribeWithoutMessage(LogMessage message) => message.Exception switch
+    {
+        null => message.Message,
+        // Discord.Net's wrappers: they name the command, the error itself is inside. A CommandException's own message
+        // also names the user.
+        InteractionException { InnerException: { } inner } wrapper => $"{wrapper.CommandInfo} | {Describe(inner)}",
+        CommandException { InnerException: { } inner } wrapper => $"{wrapper.Command.Name} | {Describe(inner)}",
+        var e => Describe(e),
+    };
+
+    /// <summary>
+    /// An exception's type and where it was thrown, then the same for the errors inside it. Without their messages, which
+    /// can quote what a member typed. For an error from Discord, also the HTTP status and Discord's error code.
+    /// </summary>
+    internal static string Describe(Exception e)
+    {
+        var text = e.GetType().Name;
+        if (e is HttpException http)
+            text += $" (HTTP {(int)http.HttpCode}{(http.DiscordCode is { } code ? $", Discord error {(int)code}" : "")})";
+        if (e.StackTrace is { } trace)
+            text += $"\n{trace}";
+        IEnumerable<Exception> inside = e is AggregateException many ? many.InnerExceptions
+            : e.InnerException is { } one ? [one] : [];
+        return text + string.Concat(inside.Select(i => $"\n---> {Describe(i)}"));
     }
 
     #region Console Messages

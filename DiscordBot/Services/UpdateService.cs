@@ -337,7 +337,7 @@ public class UpdateService
         }
         catch
         {
-            await _loggingService.LogChannelAndFile($"{ServiceName}: Wikipedia method failed loading URL: {wikiSearchUri}", ExtendedLogSeverity.Warning);
+            await _loggingService.LogChannelAndFile($"{ServiceName}: Wikipedia method failed to load the search results", ExtendedLogSeverity.Warning);
             return (null, null, null);
         }
 
@@ -382,7 +382,7 @@ public class UpdateService
         }
         catch (Exception e)
         {
-            await _loggingService.LogChannelAndFile($"{ServiceName}: Wikipedia method likely failed to parse JSON response from: {wikiSearchUri}.\nEx:{e.ToString()}", ExtendedLogSeverity.Warning);
+            await _loggingService.LogChannelAndFile($"{ServiceName}: Wikipedia method likely failed to parse the JSON response.\nEx:{e.ToString()}", ExtendedLogSeverity.Warning);
         }
 
         return (null, null, null);

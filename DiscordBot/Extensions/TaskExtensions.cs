@@ -6,21 +6,21 @@ public static class EventGuard
         async arg =>
         {
             try { await handler(arg); }
-            catch (Exception e) { LoggingService.LogToConsole($"[{name}] Unhandled exception: {e}", LogSeverity.Error); }
+            catch (Exception e) { LoggingService.LogToConsole($"[{name}] Unhandled exception: {LoggingService.Describe(e)}", LogSeverity.Error); }
         };
 
     public static Func<T1, T2, Task> Guarded<T1, T2>(Func<T1, T2, Task> handler, string name) =>
         async (a1, a2) =>
         {
             try { await handler(a1, a2); }
-            catch (Exception e) { LoggingService.LogToConsole($"[{name}] Unhandled exception: {e}", LogSeverity.Error); }
+            catch (Exception e) { LoggingService.LogToConsole($"[{name}] Unhandled exception: {LoggingService.Describe(e)}", LogSeverity.Error); }
         };
 
     public static Func<T1, T2, T3, Task> Guarded<T1, T2, T3>(Func<T1, T2, T3, Task> handler, string name) =>
         async (a1, a2, a3) =>
         {
             try { await handler(a1, a2, a3); }
-            catch (Exception e) { LoggingService.LogToConsole($"[{name}] Unhandled exception: {e}", LogSeverity.Error); }
+            catch (Exception e) { LoggingService.LogToConsole($"[{name}] Unhandled exception: {LoggingService.Describe(e)}", LogSeverity.Error); }
         };
 }
 
@@ -34,7 +34,7 @@ public static class TaskExtensions
             if (ex.InnerException is OperationCanceledException) return;
 
             var prefix = caller != null ? $"[{caller}] " : "";
-            LoggingService.LogToConsole($"{prefix}Fire-and-forget exception: {ex}", LogSeverity.Error);
+            LoggingService.LogToConsole($"{prefix}Fire-and-forget exception: {LoggingService.Describe(ex)}", LogSeverity.Error);
         }, TaskContinuationOptions.OnlyOnFaulted);
     }
 

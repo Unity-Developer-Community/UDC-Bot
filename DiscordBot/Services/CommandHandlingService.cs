@@ -248,7 +248,7 @@ public class CommandHandlingService
         }
         catch (Exception ex)
         {
-            LoggingService.LogToConsole(ex.ToString(), LogSeverity.Error);
+            await LoggingService.CommandLogger(new LogMessage(LogSeverity.Error, nameof(HandleInteraction), null, ex));
         }
     }
 }

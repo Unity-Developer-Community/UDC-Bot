@@ -195,7 +195,7 @@ public class TipService
 
         string words = string.Join("`, `", keywordList);
         await _loggingService.LogAction(
-            $"[{ServiceName}] Added tip from {message.Author.Username} with keywords `{words}`.",
+            $"[{ServiceName}] Added tip {id} from {message.Author.Username} with {keywordList.Count} keywords.",
             ExtendedLogSeverity.Info);
 
         // Send a confirmation message

@@ -1093,7 +1093,7 @@ public class AdminSlashModule : InteractionModuleBase
                 await DatabaseService.Query.UpdateBirthday(user.UserID, birthday);
                 await Context.Interaction.FollowupAsync($"Set **{targetUser.DisplayName}**'s birthday to **{FormatBirthday(birthday)}**. 🎂", ephemeral: true);
                 await LoggingService.LogAction(
-                    $"[BirthdayAdminSet] actor={Context.User.Id} target={targetUser.Id} value={birthday:yyyy-MM-dd}",
+                    $"[BirthdayAdminSet] actor={Context.User.Id} target={targetUser.Id}",
                     ExtendedLogSeverity.Info);
             }
             catch (Exception e)

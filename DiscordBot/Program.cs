@@ -57,7 +57,8 @@ public class Program
         _gatewayAccess = access;
         var client = new DiscordSocketClient(new DiscordSocketConfig
         {
-            LogLevel = LogSeverity.Verbose,
+            // Verbose logs the address of every request, and those hold member IDs.
+            LogLevel = LogSeverity.Info,
             AlwaysDownloadUsers = access.GuildMembers,
             MessageCacheSize = 1024,
             GatewayIntents = access.Intents,
@@ -133,7 +134,8 @@ public class Program
             DefaultRunMode = RunMode.Async
         });
         // With RunMode.Async, command exceptions are reported only through this event.
-        _commandService.Log += LoggingService.DiscordNetLogger;
+        _commandService.Log += LoggingService.CommandLogger;
+        _interactionService.Log += LoggingService.CommandLogger;
 
         _services = ConfigureServices();
 

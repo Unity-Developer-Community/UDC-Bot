@@ -91,7 +91,7 @@ public static class SerializeUtil
         {
             if (result?.Length > 400)
                 result = result.Substring(0, 400) + "...";
-            LoggingService.LogToConsole($"Failed to deserialize object from {url}\nContent: {result}", LogSeverity.Error);
+            LoggingService.LogToConsole($"Failed to deserialize object from {InternetExtensions.HostForLog(url)}\nContent: {result}", LogSeverity.Error);
         }
         return resultObject;
     }

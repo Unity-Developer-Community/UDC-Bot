@@ -42,7 +42,7 @@ public class WebClient : IWebClient
         }
         catch (Exception e)
         {
-            LoggingService.LogToConsole($"[WebClient] Failed to get content from {url}: {e.Message}", ExtendedLogSeverity.LowWarning);
+            LoggingService.LogToConsole($"[WebClient] Failed to get content from {InternetExtensions.HostForLog(url)}: {e.Message}", ExtendedLogSeverity.LowWarning);
             return "";
         }
     }
@@ -58,7 +58,7 @@ public class WebClient : IWebClient
             using var response = await client.GetAsync(url, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                LoggingService.LogToConsole($"[WebClient] {url}: HTTP {(int)response.StatusCode} {response.StatusCode}", ExtendedLogSeverity.LowWarning);
+                LoggingService.LogToConsole($"[WebClient] {InternetExtensions.HostForLog(url)}: HTTP {(int)response.StatusCode} {response.StatusCode}", ExtendedLogSeverity.LowWarning);
                 return null;
             }
             return await response.Content.ReadAsStringAsync(cancellationToken);
@@ -69,7 +69,7 @@ public class WebClient : IWebClient
         }
         catch (Exception e)
         {
-            LoggingService.LogToConsole($"[WebClient] Failed to get content from {url}: {e.Message}", ExtendedLogSeverity.LowWarning);
+            LoggingService.LogToConsole($"[WebClient] Failed to get content from {InternetExtensions.HostForLog(url)}: {e.Message}", ExtendedLogSeverity.LowWarning);
             return null;
         }
     }
@@ -177,7 +177,7 @@ public class WebClient : IWebClient
         }
         catch (Exception e)
         {
-            LoggingService.LogToConsole($"[WebClient] Failed to get content from {url}: {e.Message}", ExtendedLogSeverity.LowWarning);
+            LoggingService.LogToConsole($"[WebClient] Failed to get content from {InternetExtensions.HostForLog(url)}: {e.Message}", ExtendedLogSeverity.LowWarning);
             return string.Empty;
         }
     }
@@ -198,7 +198,7 @@ public class WebClient : IWebClient
         }
         catch (Exception e)
         {
-            LoggingService.LogToConsole($"[WebClient] Failed to get content from {url}: {e.Message}", ExtendedLogSeverity.LowWarning);
+            LoggingService.LogToConsole($"[WebClient] Failed to get content from {InternetExtensions.HostForLog(url)}: {e.Message}", ExtendedLogSeverity.LowWarning);
             return default;
         }
     }
@@ -220,7 +220,7 @@ public class WebClient : IWebClient
         }
         catch (Exception e)
         {
-            LoggingService.LogToConsole($"[WebClient] Failed to get content from {url}: {e.Message}", ExtendedLogSeverity.LowWarning);
+            LoggingService.LogToConsole($"[WebClient] Failed to get content from {InternetExtensions.HostForLog(url)}: {e.Message}", ExtendedLogSeverity.LowWarning);
             return (false, default);
         }
     }
