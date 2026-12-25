@@ -1,4 +1,8 @@
+using Discord;
+using DiscordBot.Services.Logging;
 using DiscordBot.Services.Moderation;
+using DiscordBot.Settings;
+using static DiscordBot.Tests.Services.LogChannelsTests;
 
 namespace DiscordBot.Tests.Services;
 
@@ -100,6 +104,82 @@ public class ImageSpamHistoryTests
 
         Assert.Contains("History unavailable: Discord is still indexing", text);
         Assert.DoesNotContain("earlier message", text);
+    }
+
+    private const ulong Public = 10, Staff = 20, PublicThread = 30;
+
+    /// <summary>Filters as the lookup does: channel 10 is public, channel 20 is not, and thread 30 is only in the search's thread list.</summary>
+    private static HistorySearch PublicOnly(int total, params HistoryMessage[] found)
+    {
+        var open = FakeChannel.Create<ITextChannel>("general", 1);
+        var staff = FakeChannel.Create<ITextChannel>("staff", 1, PermValue.Deny);
+        var thread = FakeChannel.Create<IThreadChannel>("old help", Public, id: PublicThread);
+        Func<ulong, IChannel?> cache = id => id == Public ? open : id == Staff ? staff : null;
+        return ImageSpamHistory.PublicOnly(total, found, [thread], cache,
+            channel => LogChannels.IsPublicChannel(new ChannelSettings(), channel, cache));
+    }
+
+    [Fact]
+    public void PublicOnly_QuotesPublicMessagesAndKeepsDiscordsTotal()
+    {
+        var search = PublicOnly(40,
+            Message("staff secret", daysAgo: 1, channel: Staff, id: 1),
+            Message("hello all", daysAgo: 2, channel: Public, id: 2),
+            Message("gone channel", daysAgo: 3, channel: 99, id: 3));
+        var text = Joined(search);
+
+        Assert.Equal(2, search.NotPublic);
+        Assert.Contains("~40 earlier messages", text);
+        Assert.Contains("hello all", text);
+        Assert.DoesNotContain("staff secret", text);
+        Assert.DoesNotContain("gone channel", text);
+        Assert.Contains($"Last post: <t:{Now.AddDays(-2).ToUnixTimeSeconds()}:R>", text);
+    }
+
+    [Fact]
+    public void PublicOnly_KeepsTheNewestFourPublicMessages()
+    {
+        var found = Enumerable.Range(1, ImageSpamHistory.SearchLimit)
+            .Select(i => Message($"message {i} end", daysAgo: i, channel: i <= 5 ? Staff : Public, id: (ulong)i))
+            .ToArray();
+        var quotes = ImageSpamHistory.Lines(PublicOnly(25, found), Now, GuildId)
+            .Where(l => l.StartsWith(ImageSpamHistory.QuotePrefix)).ToList();
+
+        Assert.Equal(ImageSpamHistory.MaxExcerpts, quotes.Count);
+        Assert.Contains("message 6 end", quotes[0]);
+        Assert.Contains("message 9 end", quotes[3]);
+    }
+
+    [Fact]
+    public void PublicOnly_NothingPublic_SaysSoInsteadOfNoEarlierMessages()
+    {
+        var text = Joined(PublicOnly(0, Message("staff secret", channel: Staff)));
+
+        Assert.Contains("~1 earlier message\n", text);
+        Assert.Contains("The recent messages aren't in public channels", text);
+        Assert.DoesNotContain("No earlier messages", text);
+        Assert.DoesNotContain("Last post", text);
+        Assert.DoesNotContain("staff secret", text);
+    }
+
+    [Fact]
+    public void PublicOnly_OnlyOldPublicMessages_DoesNotClaimThereIsNothingRecent()
+    {
+        var text = Joined(PublicOnly(2,
+            Message("staff secret", daysAgo: 1, channel: Staff, id: 1),
+            Message("ancient hello", daysAgo: 400, channel: Public, id: 2)));
+
+        Assert.Contains("Nothing in public channels in the last 12 months", text);
+        Assert.DoesNotContain("ancient hello", text);
+    }
+
+    [Fact]
+    public void PublicOnly_FindsAnArchivedThreadInTheSearchsThreadList()
+    {
+        var search = PublicOnly(1, Message("thanks for the help", channel: PublicThread));
+
+        Assert.Equal(0, search.NotPublic);
+        Assert.Contains("thanks for the help", Joined(search));
     }
 
     [Theory]

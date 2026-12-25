@@ -523,7 +523,8 @@ public static class AuditLogCards
 
     /// <summary>
     /// The alert after a button was used: rebuilt from the message's own components with every action row
-    /// removed (also inside the container), and the outcome line added at the end of the container.
+    /// removed (also inside the container) and the quoted messages taken out, and the outcome line added at the end of
+    /// the container.
     /// </summary>
     public static MessageComponent ImageSpamClosedCard(IEnumerable<IMessageComponent> components, string outcomeLine)
     {
@@ -533,6 +534,10 @@ public static class AuditLogCards
         if (container != null)
         {
             container.Components = container.Components.Where(c => c is not ActionRowBuilder).ToList();
+            // The history lines share one text display, so the quotes are cut out of its text.
+            foreach (var text in container.Components.OfType<TextDisplayBuilder>())
+                text.Content = string.Join('\n', text.Content.Split('\n')
+                    .Where(line => !line.StartsWith(ImageSpamHistory.QuotePrefix, StringComparison.Ordinal)));
             container.WithTextDisplay(outcomeLine);
         }
         else

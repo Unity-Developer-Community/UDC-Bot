@@ -232,17 +232,18 @@ public class LogChannelsTests
     {
         private string _name = "";
         private ulong? _category;
+        private ulong _id;
         private OverwritePermissions? _everyoneOverwrite;
         private ThreadType _threadType;
         private IGuild? _guild;
 
         public static T Create<T>(string name, ulong? category, PermValue? viewOverwrite = null, bool roleCanView = true,
-            ThreadType threadType = ThreadType.PublicThread, PermValue? connectOverwrite = null,
+            ThreadType threadType = ThreadType.PublicThread, ulong id = 0, PermValue? connectOverwrite = null,
             bool roleCanConnect = true) where T : class, IGuildChannel
         {
             var channel = Create<T, FakeChannel>();
             var fake = (FakeChannel)(object)channel;
-            (fake._name, fake._category, fake._threadType) = (name, category, threadType);
+            (fake._name, fake._category, fake._threadType, fake._id) = (name, category, threadType, id);
             fake._everyoneOverwrite = viewOverwrite == null && connectOverwrite == null
                 ? null
                 : new OverwritePermissions(viewChannel: viewOverwrite ?? PermValue.Inherit, connect: connectOverwrite ?? PermValue.Inherit);
@@ -252,6 +253,7 @@ public class LogChannelsTests
 
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
         {
+            "get_Id" => _id,
             "get_Name" => _name,
             "get_CategoryId" => _category,
             "get_Type" => _threadType,

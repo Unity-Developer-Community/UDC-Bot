@@ -52,7 +52,7 @@ public static class ImageSpamAlertIds
 
 /// <summary>
 /// The AutoMod side of the image spam guard: looks up the member's earlier messages with Discord's message
-/// search (live, nothing is stored) and posts the alert card. Its buttons only record what a moderator did by
+/// search (live, nothing is stored) and posts the alert card, quoting only public channels. Its buttons only record what a moderator did by
 /// hand; they never ban or unmute.
 /// </summary>
 public class ImageSpamAlertService
@@ -68,9 +68,11 @@ public class ImageSpamAlertService
     // Alert messages whose button is being handled or was handled. A handled alert stays in the set, so a click that
     // lands before the card loses its buttons (or after the card edit failed) does nothing.
     private readonly AlertClaims _claimed = new();
+    private readonly LogChannels _logChannels;
 
-    public ImageSpamAlertService(DiscordSocketClient client, BotSettings settings)
+    public ImageSpamAlertService(DiscordSocketClient client, BotSettings settings, LogChannels logChannels)
     {
+        _logChannels = logChannels;
         _client = client;
         _autoModChannelId = settings.Channels.AutoMod?.Id ?? 0;
         _moderatorRoleId = settings.Roles.Moderator;
@@ -91,7 +93,7 @@ public class ImageSpamAlertService
             var args = new SearchGuildMessages
             {
                 AuthorIds = new[] { member.Id },
-                Limit = ImageSpamHistory.MaxExcerpts,
+                Limit = ImageSpamHistory.SearchLimit,
                 SortDirection = SortDirection.Descending,
                 SortAlgorithm = SortAlgorithm.Timestamp,
             };
@@ -113,7 +115,8 @@ public class ImageSpamAlertService
                 .Select(m => new HistoryMessage(m.Channel?.Id ?? 0, m.Id, m.Timestamp, m.Content ?? string.Empty,
                     m.Attachments.Count, m.Embeds.Count, m.Stickers.Count))
                 .ToList();
-            return new HistorySearch(data.TotalResults, messages);
+            return ImageSpamHistory.PublicOnly(data.TotalResults, messages, data.Threads ?? [],
+                id => member.Guild.GetChannel(id), _logChannels.IsPublicChannel);
         }
         catch (OperationCanceledException)
         {

@@ -52,6 +52,37 @@ public class ImageSpamAlertTests
         Assert.Single(container.Components.OfType<SectionComponent>());
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void ClosedCard_KeepsTheAlertButNoQuotedMessage(int quoted)
+    {
+        var messages = Enumerable.Range(1, quoted)
+            .Select(i => new HistoryMessage(10, (ulong)i, Now.AddDays(-i), $"quoted text {i}"))
+            .ToList();
+        var history = ImageSpamHistory.Lines(new HistorySearch(12, messages), Now, 555);
+        var alert = AuditLogCards.ImageSpamAlertCard(new AuditLogCards.ImageSpamAlert(
+            User, Now.AddDays(-2), Now.AddDays(-90), "exactly 1 image in 4 channels", 4, 15, "✅ 24 hours",
+            "https://discord.com/channels/1/2/3", history));
+        Assert.Equal(quoted > 0, AuditLogCardsTests.Text(alert).Contains("quoted text"));
+
+        var closed = AuditLogCards.ImageSpamClosedCard(alert.Components, "-# done");
+
+        var text = AuditLogCardsTests.Text(closed);
+        Assert.DoesNotContain("quoted text", text);
+        Assert.DoesNotContain(ImageSpamHistory.QuotePrefix, text);
+        Assert.DoesNotContain("/channels/555/", text);
+        var kept = new[]
+        {
+            "<@123456789012345678>", "Joined <t:", "exactly 1 image in 4 channels", "**Timeout:** ✅ 24 hours",
+            "[See full report](https://discord.com/channels/1/2/3)", "**Message history**", "~12 earlier messages",
+        };
+        Assert.All(kept, part => Assert.Contains(part, text));
+        Assert.Equal(quoted > 0, text.Contains("Last post: <t:"));
+        Assert.EndsWith("-# done", text);
+    }
+
     [Fact]
     public void ClosedCard_FromAnAlreadyClosedCard_HasNoButtonsToHandle()
     {
