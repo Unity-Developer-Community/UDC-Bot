@@ -142,6 +142,7 @@ public class DatabaseService : ICasinoDatabase
                 }
                 await _logging.LogAction($"[{ServiceName}] Created table '{UserProps.TableName}'.",
                     ExtendedLogSeverity.Positive);
+                await InitializeBadgeTables(c);
                 c.Close();
             }
 
