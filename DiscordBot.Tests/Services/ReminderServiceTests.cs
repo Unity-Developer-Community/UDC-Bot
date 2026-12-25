@@ -9,15 +9,15 @@ public class ReminderServiceTests
     private static readonly DateTime Now = new(2026, 1, 1, 12, 0, 0);
 
     [Fact]
-    public void IsTooFarAway_ExactlyThirtyDays_IsAllowed()
+    public void IsTooFarAway_Exactly366Days_IsAllowed()
     {
-        Assert.False(ReminderService.IsTooFarAway(Now.AddDays(30), Now));
+        Assert.False(ReminderService.IsTooFarAway(Now.AddDays(366), Now));
     }
 
     [Fact]
-    public void IsTooFarAway_JustOverThirtyDays_IsRefused()
+    public void IsTooFarAway_JustOver366Days_IsRefused()
     {
-        Assert.True(ReminderService.IsTooFarAway(Now.AddDays(30).AddSeconds(1), Now));
+        Assert.True(ReminderService.IsTooFarAway(Now.AddDays(366).AddSeconds(1), Now));
     }
 
     [Fact]
@@ -44,11 +44,28 @@ public class ReminderServiceTests
     [InlineData(-1, 0, ReminderRefusal.NotInTheFuture)]
     [InlineData(28, 0, ReminderRefusal.TooSoon)]
     [InlineData(29, 0, ReminderRefusal.None)]
-    [InlineData(31 * 24 * 3600, 0, ReminderRefusal.TooFar)]
+    [InlineData(366 * 24 * 3600, 0, ReminderRefusal.None)]
+    [InlineData(366 * 24 * 3600 + 1, 0, ReminderRefusal.TooFar)]
     [InlineData(3600, 9, ReminderRefusal.None)]
     [InlineData(3600, 10, ReminderRefusal.TooMany)]
     public void Check_KeepsTheLimits(int secondsAhead, int pending, ReminderRefusal expected) =>
         Assert.Equal(expected, ReminderService.Check(Now.AddSeconds(secondsAhead), Now, pending));
+
+    // The time as a member types it, read and checked as the commands do.
+    [Theory]
+    [InlineData("1 year", ReminderRefusal.None)]
+    [InlineData("12 months", ReminderRefusal.None)]
+    [InlineData("366 days", ReminderRefusal.None)]
+    [InlineData("367 days", ReminderRefusal.TooFar)]
+    [InlineData("99999999999 days", ReminderRefusal.NotInTheFuture)]
+    [InlineData("999999999 weeks", ReminderRefusal.NotInTheFuture)]
+    // 365 times this wraps round an int to 114 days.
+    [InlineData("11767034 years", ReminderRefusal.NotInTheFuture)]
+    // A length of time that fits, but ends after the year 9999.
+    [InlineData("10000 years", ReminderRefusal.NotInTheFuture)]
+    public void Check_OfATypedTime(string time, ReminderRefusal expected) =>
+        Assert.Equal(expected,
+            ReminderService.Check(global::DiscordBot.Utils.Utils.ParseTimeFromString(time), DateTime.Now, 0));
 
     [Fact]
     public void CleanMessage_CutsTo100_AndNamesAnEmptyOne()

@@ -3,7 +3,7 @@ using DiscordBot.Services;
 
 namespace DiscordBot.Modules.Server;
 
-[Group("remind", "Reminders, up to 30 days away")]
+[Group("remind", "Reminders, up to a year away")]
 public class ReminderSlashModule : InteractionModuleBase<SocketInteractionContext>
 {
     public ReminderService ReminderService { get; set; } = null!;
@@ -20,7 +20,7 @@ public class ReminderSlashModule : InteractionModuleBase<SocketInteractionContex
             return;
         }
 
-        var when = ParseTime(time);
+        var when = global::DiscordBot.Utils.Utils.ParseTimeFromString(time);
         var refusal = ReminderService.Check(Context.User.Id, when);
         if (refusal != ReminderRefusal.None)
         {
@@ -74,22 +74,9 @@ public class ReminderSlashModule : InteractionModuleBase<SocketInteractionContex
         }, ephemeral: true);
     }
 
-    private static DateTime ParseTime(string time)
-    {
-        try
-        {
-            return global::DiscordBot.Utils.Utils.ParseTimeFromString(time);
-        }
-        // A huge number: as unreadable as no number.
-        catch (Exception e) when (e is OverflowException or ArgumentOutOfRangeException)
-        {
-            return DateTime.MinValue;
-        }
-    }
-
     private static string RefusalText(ReminderRefusal refusal) => refusal switch
     {
-        ReminderRefusal.TooFar => $"Reminders can be set at most {ReminderService.MaxReminderDelay.Days} days away.",
+        ReminderRefusal.TooFar => "Reminders can be set up to a year away.",
         ReminderRefusal.TooSoon => "Reminders must be more than 30 seconds away!",
         ReminderRefusal.TooMany => "You have too many reminders! Please delete some before adding more.",
         _ => "I couldn't read that time. Try something like `1h30m` or `2 days`.",

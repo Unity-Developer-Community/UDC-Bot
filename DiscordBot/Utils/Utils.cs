@@ -77,7 +77,21 @@ public static class Utils
         character >= 0x10000 && character <= 0x10FFFF;
 
     // Returns a datetime from a string using common date terms, ie; '1 year 40 days', '30 minutes 10 seconds', '10m 1d 400s', '1d 10h'
+    // DateTime.MinValue for a number too big to use.
     public static DateTime ParseTimeFromString(string time)
+    {
+        try
+        {
+            return DateTime.Now + ParseDuration(time);
+        }
+        // FormatException: \d also matches digits that int.Parse doesn't read.
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentOutOfRangeException)
+        {
+            return DateTime.MinValue;
+        }
+    }
+
+    private static TimeSpan ParseDuration(string time)
     {
         var timeSpan = TimeSpan.Zero;
         var timeSpanRegex = new Regex(@"(?<value>\d+) *(?<unit>[^\d\W]+)");
@@ -113,21 +127,21 @@ public static class Utils
                 case "w":
                 case "week":
                 case "weeks":
-                    timeSpan += TimeSpan.FromDays(value * 7);
+                    timeSpan += TimeSpan.FromDays(value * 7d);
                     break;
                 case "mo":
                 case "month":
                 case "months":
-                    timeSpan += TimeSpan.FromDays(value * 30);
+                    timeSpan += TimeSpan.FromDays(value * 30d);
                     break;
                 case "y":
                 case "year":
                 case "years":
-                    timeSpan += TimeSpan.FromDays(value * 365);
+                    timeSpan += TimeSpan.FromDays(value * 365d);
                     break;
             }
         }
-        return DateTime.Now + timeSpan;
+        return timeSpan;
     }
 
     /// <summary>

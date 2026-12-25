@@ -53,11 +53,8 @@ public class ReminderService : IMemberDataStore
     private const int _maxUserReminders = 10;
     private const int _maxMessageLength = 100;
     private const int _minDelaySeconds = 30;
-    /// <summary>
-    /// How far ahead a reminder can be set, and so how long its text is stored. Discord's privileged-intent application
-    /// asks whether message content is kept longer than 30 days; it is not a documented limit.
-    /// </summary>
-    public static readonly TimeSpan MaxReminderDelay = TimeSpan.FromDays(30);
+    /// <summary>How far ahead a reminder can be set, and so how long its text is stored: a year, leap day included.</summary>
+    public static readonly TimeSpan MaxReminderDelay = TimeSpan.FromDays(366);
 
     public ReminderService(DiscordSocketClient client, ILoggingService loggingService, BotSettings settings,
         CancellationTokenSource cts)
