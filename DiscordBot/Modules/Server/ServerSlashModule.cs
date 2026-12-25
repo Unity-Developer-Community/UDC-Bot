@@ -60,7 +60,8 @@ public class ServerSlashModule : InteractionModuleBase
         embedBuilder.Color = Color.LighterGrey;
 
         var intro = $"Most of these also work as text commands: `{BotSettings.Prefix}help` lists those. " +
-                    "Right-click a member or message and pick Apps for a few more.\n\n";
+                    "Right-click a member or message and pick Apps for a few more. " +
+                    $"What the bot stores about you: `/privacy info` and the [privacy policy]({PrivacyService.PolicyUrl}).\n\n";
         var pages = SlashHelp.Pages(InteractionService.SlashCommands, search);
         if (search != string.Empty)
         {

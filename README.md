@@ -44,6 +44,10 @@ Tests: `dotnet test` (the casino database tests start a temporary PostgreSQL, so
 
 Production runs on Kubernetes: see the [Deployment Guide](docs/deployment.md).
 
+## Privacy
+
+[PRIVACY.md](PRIVACY.md) says what the bot stores about members, for how long, and how to delete it.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and how to add commands and services.

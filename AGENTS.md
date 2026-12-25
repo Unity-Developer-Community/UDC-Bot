@@ -70,6 +70,7 @@ Domains used under `Modules/` and `Services/`: `Profiles`, `Server`, `Fun` (with
 | File | Holds |
 | --- | --- |
 | `README.md` | What the bot is, local setup, FAQ |
+| `PRIVACY.md` | The public privacy policy: update it when the bot stores something new about members |
 | `CONTRIBUTING.md` | Architecture overview and how to add commands, services and preconditions, for human contributors |
 | `docs/features.md` | Every feature with its commands, modules and services |
 | `docs/casino.md` | Casino architecture and how to add a game |
