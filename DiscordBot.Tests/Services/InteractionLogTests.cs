@@ -33,7 +33,7 @@ public class InteractionLogTests
     {
         var module = await new CommandService().CreateModuleAsync("", builder =>
             builder.AddCommand("echo", (_, _, _, _) => Task.CompletedTask, _ => { }));
-        var context = ContextFake.Create<ICommandContext>(new()
+        var context = KarmaGivingTests.Fake.Create<ICommandContext>(new()
         {
             ["get_User"] = DispatchProxy.Create<IUser, NamedUser>(),
             ["get_Guild"] = null,
@@ -129,21 +129,6 @@ public class InteractionLogTests
 
         Assert.Contains("WebSocket connection was closed", text);
         Assert.Contains("going away", text);
-    }
-
-    public class ContextFake : DispatchProxy
-    {
-        private Dictionary<string, object?> _values = [];
-
-        public static T Create<T>(Dictionary<string, object?> values) where T : class
-        {
-            var fake = Create<T, ContextFake>();
-            ((ContextFake)(object)fake)._values = values;
-            return fake;
-        }
-
-        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-            _values.TryGetValue(method!.Name, out var value) ? value : throw new NotSupportedException(method.Name);
     }
 
     public class NamedUser : DispatchProxy

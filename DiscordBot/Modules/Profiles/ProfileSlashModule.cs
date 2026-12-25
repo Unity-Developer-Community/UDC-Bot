@@ -46,7 +46,8 @@ public class ProfileSlashModule : InteractionModuleBase<SocketInteractionContext
     {
         await Context.Interaction.RespondAsync(
             "Karma is tracked on your `/profile` which helps indicate how much you've helped others " +
-            "and provides a small increase in EXP gain.");
+            "and provides a small increase in EXP gain. To give someone karma, mention them in a message saying " +
+            "\"thanks\", or right-click their message and pick **Apps > Thank**.");
     }
 
     private async Task SendProfileCardAsync(IUser user)

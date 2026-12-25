@@ -7,24 +7,21 @@ namespace DiscordBot.Services.Profiles;
 
 public class KarmaService
 {
-    private readonly DatabaseService _databaseService;
-    private readonly ILoggingService _loggingService;
+    private readonly DiscordSocketClient _client;
+    private readonly KarmaGiving _giving;
     private readonly BotSettings _settings;
 
     private readonly HashSet<ulong> _canEditThanks;
-    private readonly Dictionary<ulong, DateTime> _thanksCooldown;
     private readonly string _thanksRegex;
-    private readonly int _thanksCooldownTime;
-    private readonly int _thanksMinJoinTime;
 
     public KarmaService(DiscordSocketClient client, DatabaseService databaseService, ILoggingService loggingService,
-        BotSettings settings, UserSettings userSettings, GatewayAccess gatewayAccess)
+        BotSettings settings, UserSettings userSettings, GatewayAccess gatewayAccess, LogChannels logChannels)
     {
-        _databaseService = databaseService;
-        _loggingService = loggingService;
+        _client = client;
         _settings = settings;
         _canEditThanks = new HashSet<ulong>(32);
-        _thanksCooldown = new Dictionary<ulong, DateTime>();
+        _giving = new KarmaGiving(userSettings.ThanksCooldown, userSettings.ThanksMinJoinTime,
+            () => databaseService.Query, logChannels.IsComplaintChannel, loggingService);
 
         var sbThanks = new StringBuilder();
         var thx = userSettings.Thanks;
@@ -35,14 +32,42 @@ public class KarmaService
         sbThanks.Append(@")\b");
 
         _thanksRegex = sbThanks.ToString();
-        _thanksCooldownTime = userSettings.ThanksCooldown;
-        _thanksMinJoinTime = userSettings.ThanksMinJoinTime;
 
         if (!gatewayAccess.MessageContent)
             return;
         client.MessageReceived += EventGuard.Guarded<SocketMessage>(Thanks, nameof(Thanks));
         client.MessageUpdated += EventGuard.Guarded<Cacheable<IMessage, ulong>, SocketMessage, ISocketMessageChannel>(ThanksEdited, nameof(ThanksEdited));
     }
+
+    #region Thank menu
+
+    // Discord sends the message and its author with the command, so this needs neither privileged intent.
+
+    /// <summary>Null when <paramref name="giver"/> may thank <paramref name="receiver"/> now, which starts their cooldown; else why not.</summary>
+    public string? RefuseThank(IGuildUser giver, IUser receiver) => _giving.Refusal(giver, receiver);
+
+    /// <summary>The channel with this ID, or null when there is none or the bot can't read it.</summary>
+    public async Task<IChannel?> FindChannelAsync(ulong channelId)
+    {
+        try
+        {
+            return await ((IDiscordClient)_client).GetChannelAsync(channelId);
+        }
+        catch (Discord.Net.HttpException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether karma given in this channel is only told to the giver.</summary>
+    public bool IsPrivate(IChannel? channel) => _giving.IsPrivate(channel);
+
+    /// <summary>Counts the karma after <see cref="RefuseThank"/> allowed it, and returns the line that announces it.</summary>
+    public Task<string> ThankAsync(IUser giver, IUser receiver) => _giving.GiveAsync(giver, [receiver]);
+
+    public Task LogThankAsync(string announcement, IChannel? channel) => _giving.LogAsync(announcement, channel);
+
+    #endregion
 
     private async Task ThanksEdited(Cacheable<IMessage, ulong> cachedMessage, SocketMessage messageParam,
         ISocketMessageChannel socketMessageChannel)
@@ -67,44 +92,27 @@ public class KarmaService
         const int defaultDelTime = 120;
         if (mentions.Count > 0)
         {
-            if (_thanksCooldown.HasUser(userId))
+            var check = _giving.TryStart((IGuildUser)messageParam.Author, out var wait);
+            if (check == ThankCheck.Cooldown)
             {
                 await messageParam.Channel!.SendMessageAsync(
                         $"{messageParam.Author!.Mention} you must wait " +
-                        $"{DateTime.Now - _thanksCooldown[userId]:ss} " +
+                        $"{wait:ss} " +
                         "seconds before giving another karma point." + Environment.NewLine +
                         "(In the future, if you are trying to thank multiple people, include all their names in the thanks message.)")
                     .DeleteAfterTime(defaultDelTime)!;
                 return;
             }
 
-            var joinDate = ((IGuildUser)messageParam.Author).JoinedAt;
-            var j = joinDate + TimeSpan.FromSeconds(_thanksMinJoinTime);
-            if (j > DateTime.Now)
-            {
+            if (check == ThankCheck.TooNew)
                 return;
-            }
 
-            var sb = new StringBuilder();
-            sb.Append(messageParam.Author.GetUserPreferredName().ToBold());
-            sb.Append(" gave karma to ");
-            sb.Append(mentions.ToArray().ToUserPreferredNameArray().ToBoldArray().ToCommaList());
-            var dbQuery = _databaseService.Query;
-            if (dbQuery != null)
-            {
-                foreach (var mention in mentions)
-                    await dbQuery.IncrementKarma(mention.Id.ToString());
-
-                await dbQuery.IncrementKarmaGiven(messageParam.Author.Id.ToString());
-            }
-
-            sb.Append(".");
+            var announcement = await _giving.GiveAsync(messageParam.Author, mentions.ToArray());
 
             _canEditThanks.Remove(messageParam.Id);
-            _thanksCooldown.AddCooldown(userId, _thanksCooldownTime);
 
-            await messageParam.Channel.SendMessageAsync(sb.ToString());
-            await _loggingService.LogChannelAndFile(sb + " in channel " + messageParam.Channel.Name);
+            await messageParam.Channel.SendMessageAsync(announcement);
+            await _giving.LogAsync(announcement, channel);
         }
 
         if (mentions.Count == 0 && _canEditThanks.Add(messageParam.Id))
