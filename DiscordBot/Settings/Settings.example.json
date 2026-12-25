@@ -8,7 +8,6 @@
   "Prefix": "!",
   "GuildId": "0",
   "WikipediaSearchPage": "https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|info&generator=prefixsearch&redirects=1&converttitles=1&utf8=1&formatversion=2&exchars=750&exintro=1&explaintext=1&exsectionformat=plain&inprop=url&gpslimit=5&gpsprofile=fuzzy&gpssearch=",
-  "EveryoneScoldPeriodSeconds": "21600",
 
   /* Discord's privileged intents, also set on the app's Bot page. When Discord refuses one, the bot connects without it and the startup report says what is off. */
   "PrivilegedIntents": { "MessageContent": true, "GuildMembers": true },

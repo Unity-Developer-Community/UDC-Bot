@@ -11,7 +11,6 @@ public class BotSettings
     public ulong GuildId { get; set; }
     public bool LogCommandExecutions { get; set; } = true;
     public int WelcomeMessageDelaySeconds { get; set; } = 300;
-    public ulong EveryoneScoldPeriodSeconds { get; set; } = 21600;
     public string WikipediaSearchPage { get; set; } = string.Empty;
 
     public PrivilegedIntentSettings PrivilegedIntents { get; set; } = new();

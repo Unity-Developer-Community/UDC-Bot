@@ -17,16 +17,6 @@ public class BotData
     public DateTime LastUnityDocDatabaseUpdate { get; set; }
 }
 
-public class UserData
-{
-    public UserData()
-    {
-        CodeReminderCooldown = new Dictionary<ulong, DateTime>();
-    }
-
-    public Dictionary<ulong, DateTime> CodeReminderCooldown { get; set; }
-}
-
 public class FaqData
 {
     public string Question { get; set; } = null!;
@@ -130,7 +120,6 @@ public class UpdateService
     private FeedData _feedData = null!;
 
     private DocEntry[] _manualDatabase = null!;
-    private UserData _userData = null!;
 
     public UpdateService(DatabaseService databaseService, BotSettings settings, FeedService feedService, ILoggingService loggingService,
         CancellationTokenSource cts, IHttpClientFactory httpClientFactory)
@@ -165,8 +154,6 @@ public class UpdateService
     {
         _botData = SerializeUtil.DeserializeFile<BotData>($"{_settings.ServerRootPath}/botdata.json");
 
-        _userData = SerializeUtil.DeserializeFile<UserData>($"{_settings.ServerRootPath}/userdata.json");
-
         _faqData = SerializeUtil.DeserializeFile<List<FaqData>>("Settings/FAQs.json");
         _feedData = SerializeUtil.DeserializeFile<FeedData>($"{_settings.ServerRootPath}/feeds.json");
     }
@@ -182,7 +169,6 @@ public class UpdateService
                 try
                 {
                     await SerializeUtil.SerializeFileAsync($"{_settings.ServerRootPath}/botdata.json", _botData);
-                    await SerializeUtil.SerializeFileAsync($"{_settings.ServerRootPath}/userdata.json", _userData);
                     await SerializeUtil.SerializeFileAsync($"{_settings.ServerRootPath}/feeds.json", _feedData);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
@@ -400,13 +386,6 @@ public class UpdateService
         }
 
         return (null, null, null);
-    }
-
-    public UserData GetUserData() => _userData;
-
-    public void SetUserData(UserData data)
-    {
-        _userData = data;
     }
 
     /// <summary>

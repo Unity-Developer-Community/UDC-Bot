@@ -160,10 +160,9 @@ public class Program
         _services.GetRequiredService<IntroductionWatcherService>();
         _services.GetRequiredService<XpService>();
         _services.GetRequiredService<KarmaService>();
-        _services.GetRequiredService<CodeCheckService>();
-        _services.GetRequiredService<EveryoneScoldService>();
         _services.GetRequiredService<KarmaResetService>();
         _services.GetRequiredService<MemoryLogService>();
+        _services.GetRequiredService<UpdateService>();
 
         // The first slots render loads the art and builds the palette (about 2.7 s): do it now, not on a player's first spin.
         if (_settings.Casino.Enabled)
@@ -203,8 +202,6 @@ public class Program
             .AddSingleton<IntroductionWatcherService>()
             .AddSingleton<XpService>()
             .AddSingleton<KarmaService>()
-            .AddSingleton<CodeCheckService>()
-            .AddSingleton<EveryoneScoldService>()
             .AddSingleton<ServerService>()
             .AddSingleton<DuelService>()
             .AddSingleton<ProfileCardService>()

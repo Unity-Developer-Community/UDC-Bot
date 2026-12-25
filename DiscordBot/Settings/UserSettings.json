@@ -28,7 +28,5 @@
     "xpMinPerMessage": 10,
     "xpMaxPerMessage": 30,
     "xpMinCooldown": 60,
-    "xpMaxCooldown": 180,
-    /*Code parameters*/
-    "codeReminderCooldown": 86400
+    "xpMaxCooldown": 180
 }

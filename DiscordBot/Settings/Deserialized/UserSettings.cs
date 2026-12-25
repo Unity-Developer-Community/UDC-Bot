@@ -11,8 +11,6 @@ public class UserSettings
     public int XpMinCooldown { get; set; } = 60;
     public int XpMaxCooldown { get; set; } = 180;
 
-    public int CodeReminderCooldown { get; set; } = 86400;
-
     public List<string> Validate()
     {
         var warnings = new List<string>();
