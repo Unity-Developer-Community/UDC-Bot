@@ -8,7 +8,84 @@ public class SearchService
 {
     public record SearchResult(string Title, string Url);
 
-    public record DocSearchResult(string PageName, string Title, string BaseUrl, string? Description = null);
+    public record DocSearchResult(string PageName, string Title, string BaseUrl, string? Description = null)
+    {
+        public string Url => $"{BaseUrl}/{PageName}.html";
+    }
+
+    public const string ManualBaseUrl = "https://docs.unity3d.com/Manual";
+    public const string ApiBaseUrl = "https://docs.unity3d.com/ScriptReference";
+
+    private static readonly Color SearchColor = new(81, 50, 169);
+
+    /// <summary>The DuckDuckGo results for <paramref name="query"/>.</summary>
+    public Embed WebSearchCard(string query, uint resNum = 3, string site = "")
+    {
+        var results = SearchDuckDuckGo(query, resNum, site);
+
+        var resultTitle = string.Empty;
+        for (int i = 0; i < results.Count; i++)
+        {
+            resultTitle += $"{i + 1}. {results[i].Title} [__Read More__]({results[i].Url})\n";
+        }
+
+        var searchQuery = "https://duckduckgo.com/html/?q=" + query.Replace(' ', '+');
+        if (site != string.Empty) searchQuery += "+site:" + site;
+
+        EmbedBuilder embedBuilder = new();
+        embedBuilder.Title = $"Q: {WebUtility.UrlDecode(query)}";
+        embedBuilder.AddField("Search Query", searchQuery);
+        embedBuilder.AddField("Results", resultTitle.Length > 0 ? resultTitle : "No results found.", inline: false);
+        embedBuilder.Color = SearchColor;
+        embedBuilder.Footer = new EmbedFooterBuilder().WithText("Results sourced from DuckDuckGo.");
+        return embedBuilder.Build();
+    }
+
+    /// <summary>The card of a manual or API page: its name and link, before the page is read.</summary>
+    public static EmbedBuilder DocCard(DocSearchResult match)
+    {
+        EmbedBuilder embedBuilder = new();
+        embedBuilder.Title = $"Found {match.PageName}";
+        embedBuilder.Description = $"**{match.Title}** - [Read More..]({match.Url})";
+        embedBuilder.Color = SearchColor;
+        embedBuilder.Footer = new EmbedFooterBuilder().WithText("Results sourced from Unity3D Docs.");
+        return embedBuilder;
+    }
+
+    /// <summary>Reads a manual page and puts its first paragraph on the card; false when it has none.</summary>
+    public bool DescribeManualPage(EmbedBuilder card, DocSearchResult match)
+    {
+        var description = FetchPageDescription(match.Url, "//h1", "following-sibling::p");
+        if (description == null) return false;
+
+        card.WithDescription($"**Description:** {description}\n[Read More..]({match.Url})");
+        return true;
+    }
+
+    /// <summary>Reads an API page and puts its description and manual link on the card.</summary>
+    public void DescribeApiPage(EmbedBuilder card, DocSearchResult match)
+    {
+        var description = FetchPageDescription(match.Url, "//h3[contains(text(), 'Description')]", "following-sibling::p");
+        var manualLink = FetchManualLink(match.Url);
+
+        string descriptionString = description != null
+            ? $"**Description:** {description}\n[Read More..]({match.Url})"
+            : string.Empty;
+        string manualLinkString = manualLink != null
+            ? $"\n**Manual:** {manualLink}"
+            : string.Empty;
+
+        card.WithDescription(descriptionString + manualLinkString);
+    }
+
+    public static Embed WikipediaCard(string subject, string articleExtract, string articleUrl) => new EmbedBuilder()
+        .WithTitle($"Wikipedia | {subject}")
+        .WithDescription($"{articleExtract}")
+        .WithUrl(articleUrl)
+        .WithColor(new Color(0x33CC00))
+        .Build();
+
+    public static string NoArticles(string query) => $"No Articles for \"{query}\" were found.";
 
     public List<SearchResult> SearchDuckDuckGo(string query, uint maxResults = 3, string site = "")
     {

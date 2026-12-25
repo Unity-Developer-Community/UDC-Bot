@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using Discord.Commands;
 using DiscordBot.Services;
@@ -31,25 +30,7 @@ public class SearchModule : ModuleBase
     [Alias("s", "ddg")]
     public async Task SearchResults(string query, uint resNum = 3, string site = "")
     {
-        var results = SearchService.SearchDuckDuckGo(query, resNum, site);
-
-        var resultTitle = string.Empty;
-        for (int i = 0; i < results.Count; i++)
-        {
-            resultTitle += $"{i + 1}. {results[i].Title} [__Read More__]({results[i].Url})\n";
-        }
-
-        var searchQuery = "https://duckduckgo.com/html/?q=" + query.Replace(' ', '+');
-        if (site != string.Empty) searchQuery += "+site:" + site;
-
-        EmbedBuilder embedBuilder = new();
-        embedBuilder.Title = $"Q: {WebUtility.UrlDecode(query)}";
-        embedBuilder.AddField("Search Query", searchQuery);
-        embedBuilder.AddField("Results", resultTitle.Length > 0 ? resultTitle : "No results found.", inline: false);
-        embedBuilder.Color = new Color(81, 50, 169);
-        embedBuilder.Footer = new EmbedFooterBuilder().WithText("Results sourced from DuckDuckGo.");
-
-        await ReplyAsync(embed: embedBuilder.Build());
+        await ReplyAsync(embed: SearchService.WebSearchCard(query, resNum, site));
     }
 
     [Command("Manual"), Priority(8)]
@@ -58,25 +39,15 @@ public class SearchModule : ModuleBase
     {
         var pages = await UpdateService.GetManualDatabase();
         var query = string.Join(" ", queries);
-        var match = SearchService.FindBestMatch(query, pages!, "https://docs.unity3d.com/Manual");
+        var match = SearchService.FindBestMatch(query, pages!, SearchService.ManualBaseUrl);
 
         if (match != null)
         {
-            var url = $"{match.BaseUrl}/{match.PageName}.html";
+            var card = SearchService.DocCard(match);
+            var message = await ReplyAsync(embed: card.Build());
 
-            EmbedBuilder embedBuilder = new();
-            embedBuilder.Title = $"Found {match.PageName}";
-            embedBuilder.Description = $"**{match.Title}** - [Read More..]({url})";
-            embedBuilder.Color = new Color(81, 50, 169);
-            embedBuilder.Footer = new EmbedFooterBuilder().WithText("Results sourced from Unity3D Docs.");
-            var message = await ReplyAsync(embed: embedBuilder.Build());
-
-            var description = SearchService.FetchPageDescription(url, "//h1", "following-sibling::p");
-            if (description != null)
-            {
-                embedBuilder.WithDescription($"**Description:** {description}\n[Read More..]({url})");
-                await message.ModifyAsync(msg => msg.Embed = embedBuilder.Build());
-            }
+            if (SearchService.DescribeManualPage(card, match))
+                await message.ModifyAsync(msg => msg.Embed = card.Build());
         }
         else
             await ReplyAsync("No Results Found.").DeleteAfterSeconds(seconds: 10)!;
@@ -89,31 +60,15 @@ public class SearchModule : ModuleBase
     {
         var pages = await UpdateService.GetApiDatabase();
         var query = string.Join(" ", queries);
-        var match = SearchService.FindBestMatch(query, pages!, "https://docs.unity3d.com/ScriptReference");
+        var match = SearchService.FindBestMatch(query, pages!, SearchService.ApiBaseUrl);
 
         if (match != null)
         {
-            var url = $"{match.BaseUrl}/{match.PageName}.html";
+            var card = SearchService.DocCard(match);
+            var message = await ReplyAsync(embed: card.Build());
 
-            EmbedBuilder embedBuilder = new();
-            embedBuilder.Title = $"Found {match.PageName}";
-            embedBuilder.Description = $"**{match.Title}** - [Read More..]({url})";
-            embedBuilder.Color = new Color(81, 50, 169);
-            embedBuilder.Footer = new EmbedFooterBuilder().WithText("Results sourced from Unity3D Docs.");
-            var message = await ReplyAsync(embed: embedBuilder.Build());
-
-            var description = SearchService.FetchPageDescription(url, "//h3[contains(text(), 'Description')]", "following-sibling::p");
-            var manualLink = SearchService.FetchManualLink(url);
-
-            string descriptionString = description != null
-                ? $"**Description:** {description}\n[Read More..]({url})"
-                : string.Empty;
-            string manualLinkString = manualLink != null
-                ? $"\n**Manual:** {manualLink}"
-                : string.Empty;
-
-            embedBuilder.WithDescription(descriptionString + manualLinkString);
-            await message.ModifyAsync(msg => msg.Embed = embedBuilder.Build());
+            SearchService.DescribeApiPage(card, match);
+            await message.ModifyAsync(msg => msg.Embed = card.Build());
         }
         else
             await ReplyAsync("No Results Found.").DeleteAfterSeconds(seconds: 10)!;
@@ -128,20 +83,10 @@ public class SearchModule : ModuleBase
 
         if (article.url == null)
         {
-            await ReplyAsync($"No Articles for \"{query}\" were found.");
+            await ReplyAsync(SearchService.NoArticles(query));
             return;
         }
 
-        await ReplyAsync(embed: GetWikipediaEmbed(article.name!, article.extract!, article.url!));
-    }
-
-    private Embed GetWikipediaEmbed(string subject, string articleExtract, string articleUrl)
-    {
-        var builder = new EmbedBuilder()
-            .WithTitle($"Wikipedia | {subject}")
-            .WithDescription($"{articleExtract}")
-            .WithUrl(articleUrl)
-            .WithColor(new Color(0x33CC00));
-        return builder.Build();
+        await ReplyAsync(embed: SearchService.WikipediaCard(article.name!, article.extract!, article.url!));
     }
 }
