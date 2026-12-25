@@ -22,7 +22,7 @@
 | **Duels** | Player-vs-player duels with configurable stakes, available as `/duel` or the **Duel** user context-menu command (non-mute only) | `DuelSlashModule` | `DuelService` | Feature |
 | **Fun** | Slap (`/slap` with up to 5 targets), coin flip (`/coinflip`), and dice rolls (`/roll`, including additive D&D notation such as `2d6+4` and `1d20+1d4-1`) | `FunSlashModule` | — | Feature |
 | **Search** | Documentation, manual, and wiki lookups | `SearchModule` | `SearchService` | Feature |
-| **Weather** | Temperature, conditions, air quality, local time via OpenWeatherMap | `WeatherModule` | `WeatherService` | Feature |
+| **Weather** | Temperature, conditions, air quality, local time via OpenWeatherMap, for a city or a member's default city: `!weather`, `!temp`, `!pollution`, `!time`, `!setcity`, `!removecity`, or `/weather`, `/temperature`, `/pollution`, `/time`, `/city set` and `/city remove` | `WeatherModule`, `WeatherSlashModule` | `WeatherService`, `WeatherCards` | Feature |
 | **Conversion** | Temperature (`/ftoc`, `/ctof`) and currency conversion (`/curr` with code autocomplete, plus the `!curr` text command) | `ConvertSlashModule`, `ConvertModule` | `CurrencyService` | Feature |
 | **Flight Data** | Airport and flight lookups | `AirportModule` | `AirportService` | Feature |
 | **Reminders** | Persistent scheduled reminders with natural time parsing | `ReminderModule` | `ReminderService` | Feature |

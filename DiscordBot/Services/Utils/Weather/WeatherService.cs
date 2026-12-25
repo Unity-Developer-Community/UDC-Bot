@@ -35,6 +35,13 @@ public class WeatherService
         return await SerializeUtil.LoadUrlDeserializeResult<PollutionContainer.Result>(query);
     }
 
+    /// <summary>The air quality card of the place <paramref name="res"/> is for, or null when there is no reading.</summary>
+    public async Task<EmbedBuilder?> PollutionCard(WeatherContainer.Result res, string replaceCityWith = "")
+    {
+        var pollution = await GetPollution(Math.Round(res.coord.Lon, 4), Math.Round(res.coord.Lat, 4));
+        return pollution is null ? null : WeatherCards.Pollution(res, pollution, replaceCityWith);
+    }
+
     public async Task<(bool exists, WeatherContainer.Result? result)> CityExists(string city)
     {
         var res = await GetWeather(city: city);
