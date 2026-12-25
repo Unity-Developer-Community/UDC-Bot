@@ -152,8 +152,6 @@ public class Program
 
         LoggingService.LogToConsole("Bot is connected.", ExtendedLogSeverity.Positive);
 
-        _services.GetRequiredService<UnityHelpService>();
-        _services.GetRequiredService<RecruitService>();
         _services.GetRequiredService<BirthdayAnnouncementService>();
         _services.GetRequiredService<AuditLogService>();
         _services.GetRequiredService<MemberLogService>();
@@ -217,8 +215,6 @@ public class Program
             .AddSingleton<ImageSpamGuardService>()
             .AddSingleton<EmbedParsingService>()
             .AddSingleton<FeedService>()
-            .AddSingleton<UnityHelpService>()
-            .AddSingleton<RecruitService>()
             .AddSingleton<UpdateService>()
             .AddSingleton<SearchService>()
             .AddSingleton<CurrencyService>()

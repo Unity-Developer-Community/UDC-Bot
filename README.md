@@ -8,8 +8,8 @@ The code is provided as-is and there will be no guaranteed support to help make 
 ## Features
 
 - **Profiles:** XP and levels, karma, profile cards with skins, badges, birthdays, leaderboards
-- **Unity help:** help-forum thread management, canned responses, FAQ, tips, documentation and manual search
-- **Server:** welcome messages, audit logging, rules, tickets, reminders, quotes, embeds, recruitment
+- **Unity help:** canned responses, FAQ, tips, documentation and manual search
+- **Server:** welcome messages, audit logging, rules, tickets, reminders, quotes, embeds
 - **Fun:** casino with a token economy (Blackjack, Poker, Rock Paper Scissors, slots with a shared jackpot, see [docs/casino.md](docs/casino.md); slots and solo Blackjack are also playable in the browser through the web casino in `CasinoWeb/`), duels, dice rolls
 - **Utilities:** weather, currency and temperature conversion, flight lookups, Unity release feeds
 

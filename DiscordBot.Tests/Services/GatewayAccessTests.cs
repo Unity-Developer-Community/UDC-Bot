@@ -34,6 +34,13 @@ public class GatewayAccessTests
         Assert.True(access.Intents.HasFlag(GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildVoiceStates));
     }
 
+    [Fact]
+    public void Intents_DoNotAskForReactions()
+    {
+        Assert.False(Full.Intents.HasFlag(GatewayIntents.GuildMessageReactions));
+        Assert.False(Full.Intents.HasFlag(GatewayIntents.DirectMessageReactions));
+    }
+
     [Theory]
     [InlineData(ApplicationFlags.GatewayMessageContentLimited)]
     [InlineData(ApplicationFlags.GatewayMessageContent)]

@@ -17,7 +17,6 @@ public class BotSettings
     public PrivilegedIntentSettings PrivilegedIntents { get; set; } = new();
     public ChannelSettings Channels { get; set; } = new();
     public RoleSettings Roles { get; set; } = new();
-    public RecruitmentSettings Recruitment { get; set; } = new();
     public UnityHelpSettings UnityHelp { get; set; } = new();
     public CasinoSettings Casino { get; set; } = new();
     public BirthdaySettings Birthday { get; set; } = new();
@@ -29,7 +28,7 @@ public class BotSettings
     public UnityNewsSettings UnityNews { get; set; } = new();
     public AuditLogSettings AuditLog { get; set; } = new();
 
-    /// <summary>For the startup report: <c>On: casino, birthdays. Off: recruitment.</c></summary>
+    /// <summary>For the startup report: <c>On: casino, birthdays. Off: introduction watch.</c></summary>
     public string FeatureSummary()
     {
         var features = new (string Name, bool On)[]
@@ -38,8 +37,6 @@ public class BotSettings
             ("birthdays", Birthday.Enabled),
             ("image spam guard", ImageSpamGuard.Enabled),
             ("introduction watch", IntroductionWatch.Enabled),
-            ("recruitment", Recruitment.Enabled),
-            ("help-thread babysitter", UnityHelp.BabySitterEnabled),
             ("username cards", MemberLog.UsernameChanges),
             ("display-name cards", MemberLog.DisplayNameChanges),
             ("blog discussion cards", UnityNews.BlogDiscussionCard),
@@ -81,26 +78,6 @@ public class BotSettings
 
         if (IntroductionWatch.Enabled && IntroductionWatch.DelayMinutes < 1)
             warnings.Add("IntroductionWatch.DelayMinutes is less than 1 — 1 minute will be used");
-
-        if (Recruitment.Enabled)
-        {
-            ValidateChannel(warnings, Channels.Recruitment, nameof(Channels.Recruitment));
-            if (string.IsNullOrWhiteSpace(Recruitment.TagLookingToHire))
-                warnings.Add("Recruitment enabled but TagLookingToHire is empty");
-            if (string.IsNullOrWhiteSpace(Recruitment.TagLookingForWork))
-                warnings.Add("Recruitment enabled but TagLookingForWork is empty");
-            if (string.IsNullOrWhiteSpace(Recruitment.TagUnpaidCollab))
-                warnings.Add("Recruitment enabled but TagUnpaidCollab is empty");
-            if (string.IsNullOrWhiteSpace(Recruitment.TagPositionFilled))
-                warnings.Add("Recruitment enabled but TagPositionFilled is empty");
-        }
-
-        if (UnityHelp.BabySitterEnabled)
-        {
-            ValidateChannel(warnings, Channels.GenericHelp, nameof(Channels.GenericHelp));
-            if (string.IsNullOrWhiteSpace(UnityHelp.TagResolved))
-                warnings.Add("UnityHelp BabySitter enabled but TagResolved is empty");
-        }
 
         if (Casino.Enabled && Casino.StartingTokens < 0)
             errors.Add("Casino.StartingTokens is negative");
@@ -165,7 +142,6 @@ public class ChannelSettings
     public ChannelInfo UnityNews { get; set; } = null!;
     public ChannelInfo UnityReleases { get; set; } = null!;
     public ChannelInfo Rules { get; set; } = null!;
-    public ChannelInfo Recruitment { get; set; } = null!;
     public ChannelInfo Meme { get; set; } = null!;
     public ChannelInfo BirthdayAnnouncement { get; set; } = null!;
     public ChannelInfo AutoMod { get; set; } = null!;
@@ -199,20 +175,8 @@ public class RoleSettings
     public ulong TipsUser { get; set; }
 }
 
-public class RecruitmentSettings
-{
-    public bool Enabled { get; set; } = false;
-    public string TagLookingToHire { get; set; } = string.Empty;
-    public string TagLookingForWork { get; set; } = string.Empty;
-    public string TagUnpaidCollab { get; set; } = string.Empty;
-    public string TagPositionFilled { get; set; } = string.Empty;
-    public int EditPermissionAccessTimeMin { get; set; } = 3;
-}
-
 public class UnityHelpSettings
 {
-    public bool BabySitterEnabled { get; set; } = false;
-    public string TagResolved { get; set; } = string.Empty;
     public string TipImageDirectory { get; set; } = string.Empty;
     public int TipMaxImageFileSize { get; set; } = 1024 * 1024 * 10;
     public int TipMaxDirectoryFileSize { get; set; } = 1024 * 1024 * 1024;

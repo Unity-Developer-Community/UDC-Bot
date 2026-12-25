@@ -26,7 +26,6 @@ public sealed record GatewayAccess(IntentState MessageContentState, IntentState 
     private const GatewayIntents BaseIntents =
         GatewayIntents.Guilds
         | GatewayIntents.GuildMessages
-        | GatewayIntents.GuildMessageReactions
         | GatewayIntents.DirectMessages
         | GatewayIntents.GuildVoiceStates;
 
@@ -80,7 +79,7 @@ public sealed record GatewayAccess(IntentState MessageContentState, IntentState 
         var lines = new List<string>();
         if (!MessageContent)
             lines.Add($"Message Content is off ({Reason(MessageContentState, nameof(PrivilegedIntentSettings.MessageContent))}). " +
-                      "Not running: edit cards, image spam guard, karma from thanks, code reminders, @everyone scold, help-thread babysitter, recruitment. " +
+                      "Not running: edit cards, image spam guard, karma from thanks, code reminders, @everyone scold. " +
                       "Delete cards have no text. Text commands only work when the message starts with a mention of the bot.");
         if (!GuildMembers)
             lines.Add($"Server Members is off ({Reason(GuildMembersState, nameof(PrivilegedIntentSettings.GuildMembers))}). " +

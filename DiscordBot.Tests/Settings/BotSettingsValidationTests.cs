@@ -20,7 +20,6 @@ public class BotSettingsValidationTests
             UnityNews = new ChannelInfo { Id = 5 },
             UnityReleases = new ChannelInfo { Id = 6 },
             Rules = new ChannelInfo { Id = 7 },
-            Recruitment = new ChannelInfo { Id = 8 },
             GenericHelp = new ChannelInfo { Id = 9 },
             BirthdayAnnouncement = new ChannelInfo { Id = 10 },
             Meme = new ChannelInfo { Id = 11 },
@@ -96,36 +95,6 @@ public class BotSettingsValidationTests
         settings.Casino = new CasinoSettings { Enabled = true, StartingTokens = -1 };
         var (errors, _) = settings.Validate();
         Assert.Contains(errors, e => e.Contains("StartingTokens"));
-    }
-
-    [Fact]
-    public void RecruitmentEnabled_MissingTags_Warnings()
-    {
-        var settings = CreateValid();
-        settings.Recruitment = new RecruitmentSettings { Enabled = true };
-        var (_, warnings) = settings.Validate();
-        Assert.Contains(warnings, w => w.Contains("TagLookingToHire"));
-        Assert.Contains(warnings, w => w.Contains("TagLookingForWork"));
-        Assert.Contains(warnings, w => w.Contains("TagUnpaidCollab"));
-        Assert.Contains(warnings, w => w.Contains("TagPositionFilled"));
-    }
-
-    [Fact]
-    public void RecruitmentDisabled_NoTagWarnings()
-    {
-        var settings = CreateValid();
-        settings.Recruitment = new RecruitmentSettings { Enabled = false };
-        var (_, warnings) = settings.Validate();
-        Assert.DoesNotContain(warnings, w => w.Contains("TagLooking"));
-    }
-
-    [Fact]
-    public void UnityHelpEnabled_MissingTagResolved_Warning()
-    {
-        var settings = CreateValid();
-        settings.UnityHelp = new UnityHelpSettings { BabySitterEnabled = true, TagResolved = "" };
-        var (_, warnings) = settings.Validate();
-        Assert.Contains(warnings, w => w.Contains("TagResolved"));
     }
 
     [Fact]

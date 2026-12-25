@@ -11,7 +11,6 @@ public class CannedInteractiveModule : InteractionModuleBase
 {
     #region Dependency Injection
 
-    public UnityHelpService HelpService { get; set; } = null!;
     public BotSettings BotSettings { get; set; } = null!;
     public CannedResponseService CannedResponseService { get; set; } = null!;
 

@@ -32,7 +32,6 @@ data:
                 "UnityReleases": { "desc": "Unity Releases Channel", "id": "1142423451383119975" },
                 "UnityDiscussion": { "desc": "Unity discussion channel", "id": "493511009256996875" },
                 "Rules": { "desc": "The Rules", "id": "519890141805019137" },
-                "Recruitment": { "desc": "Channel for job postings", "id": "1019677109171527750" },
                 "GenericHelp": { "desc": "Unity-Help Channel", "id": "1019663870798856212" },
                 "BirthdayAnnouncement": { "desc": "Channel for birthday announcements", "id": "493511024037724180" },
                 "AutoMod": { "desc": "AutoMod channel, shared with Wick and Discord AutoMod", "id": "1018915772413784106" },
@@ -57,18 +56,7 @@ data:
                 "AirLab": "${AIRLAB_KEY}"
             },
 
-            "Recruitment": {
-                "Enabled": false,
-                "TagLookingToHire": "1019680606067630151",
-                "TagLookingForWork": "1019680763756695653",
-                "TagUnpaidCollab": "1019680795641774110",
-                "TagPositionFilled": "1052258665530408991",
-                "EditPermissionAccessTimeMin": 3
-            },
-
             "UnityHelp": {
-                "BabySitterEnabled": false,
-                "TagResolved": "1019672922811551815",
                 "TipImageDirectory": "tips"
             },
 

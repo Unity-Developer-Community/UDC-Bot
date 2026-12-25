@@ -26,7 +26,6 @@
     "UnityReleases": { "desc": "Unity Releases Channel", "id": "0" },
     "UnityDiscussion": { "desc": "Unity discussion channel: a short card of each blog post", "id": "0" },
     "Rules": { "desc": "Rules Channel", "id": "0" },
-    "Recruitment": { "desc": "Channel for job postings", "id": "0" },
     "GenericHelp": { "desc": "Unity-Help Channel", "id": "0" },
     "Meme": { "desc": "Meme Channel", "id": "0" },
     "BirthdayAnnouncement": { "desc": "Channel for birthday announcements", "id": "0" },
@@ -44,17 +43,7 @@
     "TipsUser": "0"
   },
 
-  "Recruitment": {
-    "Enabled": false,
-    "TagLookingToHire": "0",
-    "TagLookingForWork": "0",
-    "TagUnpaidCollab": "0",
-    "TagPositionFilled": "0",
-    "EditPermissionAccessTimeMin": 3
-  },
-
   "UnityHelp": {
-    "BabySitterEnabled": false,
     "TipImageDirectory": "tips"
   },
 
