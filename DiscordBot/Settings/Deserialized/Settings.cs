@@ -26,6 +26,7 @@ public class BotSettings
     public UnityNewsSettings UnityNews { get; set; } = new();
     public AuditLogSettings AuditLog { get; set; } = new();
     public LogRetentionSettings LogRetention { get; set; } = new();
+    public MemberDataRetentionSettings MemberDataRetention { get; set; } = new();
 
     /// <summary>For the startup report: <c>On: casino, birthdays. Off: introduction watch.</c></summary>
     public string FeatureSummary()
@@ -37,6 +38,7 @@ public class BotSettings
             ("image spam guard", ImageSpamGuard.Enabled),
             ("introduction watch", IntroductionWatch.Enabled),
             (LogRetention.DryRun ? "log channel clean-up (dry run)" : "log channel clean-up", LogRetention.Enabled),
+            (MemberDataRetention.DryRun ? "member data clean-up (dry run)" : "member data clean-up", MemberDataRetention.Enabled),
             ("username cards", MemberLog.UsernameChanges),
             ("display-name cards", MemberLog.DisplayNameChanges),
             ("blog discussion cards", UnityNews.BlogDiscussionCard),
@@ -113,6 +115,16 @@ public class BotSettings
             warnings.Add($"LogRetention.Days is above {LogRetentionSettings.PublishedDays}, the period the privacy policy promises");
         if (LogRetention is { Enabled: true, MaxDeletesPerRun: < 1 })
             errors.Add("LogRetention.MaxDeletesPerRun must be at least 1");
+
+        if (MemberDataRetention.Enabled)
+        {
+            if (MemberDataRetention.DaysAfterLeaving < 1)
+                errors.Add("MemberDataRetention.DaysAfterLeaving must be at least 1");
+            else if (MemberDataRetention.DaysAfterLeaving > MemberDataRetentionSettings.PublishedDays)
+                warnings.Add($"MemberDataRetention.DaysAfterLeaving is above {MemberDataRetentionSettings.PublishedDays}, the period the privacy policy promises");
+            if (MemberDataRetention.MaxChecksPerRun < 1)
+                errors.Add("MemberDataRetention.MaxChecksPerRun must be at least 1");
+        }
 
         return (errors, warnings);
     }
@@ -333,6 +345,24 @@ public class LogRetentionSettings
     public int Days { get; set; } = PublishedDays;
     /// <summary>Limit per hourly run over all channels; the rest waits for the next run.</summary>
     public int MaxDeletesPerRun { get; set; } = 500;
+}
+
+/// <summary>Erases what the bot stores about people who left the server. See <c>MemberRetentionService</c>.</summary>
+public class MemberDataRetentionSettings
+{
+    /// <summary>What the privacy policy promises.</summary>
+    public const int PublishedDays = 30;
+
+    /// <summary>Records when people with stored data leave, and runs the daily clean-up.</summary>
+    public bool Enabled { get; set; } = false;
+    /// <summary>Leave dates are recorded, but the daily run only counts whose data it would erase. Erasing can't be undone.</summary>
+    public bool DryRun { get; set; } = true;
+    public int DaysAfterLeaving { get; set; } = PublishedDays;
+    /// <summary>
+    /// Limit per daily run for looking up members one at a time to find who left, which is only needed without a complete
+    /// member list, and again for the lookup before each erasure. The rest waits for the next run.
+    /// </summary>
+    public int MaxChecksPerRun { get; set; } = 5000;
 }
 
 public class CommandCleanupBot

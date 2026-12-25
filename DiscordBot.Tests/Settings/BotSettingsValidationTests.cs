@@ -322,4 +322,30 @@ public class BotSettingsValidationTests
         Assert.True(settings.DryRun);
         Assert.Equal(30, settings.Days);
     }
+
+    [Theory]
+    [InlineData(0, 100, true, true, false)]
+    [InlineData(30, 0, true, true, false)]
+    [InlineData(30, 100, true, false, false)]
+    [InlineData(31, 100, true, false, true)]
+    [InlineData(0, 0, false, false, false)]
+    public void MemberDataRetention_IsCheckedWhenEnabled(int days, int maxChecks, bool enabled, bool error, bool warning)
+    {
+        var settings = CreateValid();
+        settings.MemberDataRetention = new MemberDataRetentionSettings { DaysAfterLeaving = days, MaxChecksPerRun = maxChecks, Enabled = enabled };
+
+        var (errors, warnings) = settings.Validate();
+
+        Assert.Equal(error, errors.Any(e => e.Contains("MemberDataRetention")));
+        Assert.Equal(warning, warnings.Any(w => w.Contains("MemberDataRetention")));
+    }
+
+    [Fact]
+    public void MemberDataRetention_DefaultsEraseNothing()
+    {
+        var settings = new MemberDataRetentionSettings();
+        Assert.False(settings.Enabled);
+        Assert.True(settings.DryRun);
+        Assert.Equal(30, settings.DaysAfterLeaving);
+    }
 }

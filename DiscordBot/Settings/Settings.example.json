@@ -113,5 +113,13 @@
     "DryRun": true,
     "Days": 30,
     "MaxDeletesPerRun": 500
+  },
+
+  /* Erases what the bot stores about people who left the server. DryRun records when they left, but only counts whose data would go. Erasing can't be undone. MaxChecksPerRun limits the members looked up one at a time per daily run. */
+  "MemberDataRetention": {
+    "Enabled": false,
+    "DryRun": true,
+    "DaysAfterLeaving": 30,
+    "MaxChecksPerRun": 5000
   }
 }

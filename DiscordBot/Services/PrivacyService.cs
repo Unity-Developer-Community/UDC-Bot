@@ -41,6 +41,9 @@ public class PrivacyService
         _logging = logging;
     }
 
+    /// <summary>Everyone with data outside the database.</summary>
+    public IReadOnlySet<ulong> IdsOutsideDatabase() => _stores.SelectMany(s => s.MemberIds()).ToHashSet();
+
     /// <summary>
     /// Erases the member's data and blanks their ID in other members' history. Can't be undone. Throws when a part fails;
     /// running it again finishes the rest.

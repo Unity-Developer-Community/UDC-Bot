@@ -103,5 +103,12 @@ data:
                 "DryRun": true,
                 "Days": 30,
                 "MaxDeletesPerRun": 500
+            },
+
+            "MemberDataRetention": {
+                "Enabled": true,
+                "DryRun": true,
+                "DaysAfterLeaving": 30,
+                "MaxChecksPerRun": 5000
             }
         }

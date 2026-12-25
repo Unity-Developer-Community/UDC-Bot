@@ -82,6 +82,14 @@ Why: a column in `users` would miss people who only have casino rows, and would 
 
 Rejected: a `leftat` column in `users`; deleting both sides of a gift; keeping the ID in other members' rows.
 
+## D11 Expiry works without the Server Members intent, and only an explicit answer counts as gone
+
+When there is no complete member list, `MemberExpiry` asks Discord about stored IDs one at a time (Get Guild Member needs no privileged intent), with a limit per run and the last ID kept in `member_check_cursor`, so restarts don't always check the same people. `GuildMembershipSource` treats only HTTP 404 with code 10007 (unknown member) or 10013 (unknown user: no such account) as gone. Every erasure is preceded by such a lookup, even when the member list was complete.
+
+Why: the privacy policy would be untrue exactly while Discord withholds the intent. Erasing can't be undone, and the gateway's list can be empty or behind after an outage. Discord.Net's own lookup returns null for every 404, so an unknown server would look like everyone left; the bot therefore calls the endpoint itself.
+
+Rejected: trusting the member list alone; expiring people by inactivity.
+
 ## D12 The bot doesn't DM new members
 
 A join gets the public welcome message only. The short rules and links that used to arrive by DM are behind `/welcome` and `!welcome`, and Discord's own Rules Screening is what a new member accepts before talking.

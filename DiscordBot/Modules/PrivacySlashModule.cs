@@ -27,7 +27,9 @@ public class PrivacySlashModule : InteractionModuleBase<SocketInteractionContext
         .AddField("Casino and badges", "Your token balance and transactions, your badges, and your ID on gifts, badges and token changes you made.")
         .AddField("Reminders", "Your pending reminders.")
         .AddField("Logs", $"Moderation logs in Discord (edited and deleted messages, spam reports, joins, leaves, name changes) and the bot's log files. {LogsExpire(settings)}")
-        .AddField("If you leave", "Your stored data stays until you delete it: use `/privacy delete` before you leave.")
+        .AddField("If you leave", settings.MemberDataRetention is { Enabled: true, DryRun: false }
+            ? $"Your stored data is deleted {settings.MemberDataRetention.DaysAfterLeaving} days after the bot sees that you left."
+            : "Your stored data stays until you delete it: use `/privacy delete` before you leave.")
         .AddField("Your choices", "`/privacy export` sends you a file with everything above except the logs. `/privacy delete` deletes it.")
         .Build();
 

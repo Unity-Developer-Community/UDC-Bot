@@ -44,10 +44,18 @@ public static class MemberDepartureProps
     public const string UserID = nameof(MemberDeparture.UserID);
     public const string LeftAt = nameof(MemberDeparture.LeftAt);
 
+    /// <summary>One row: the last user ID that was looked up while the member list wasn't available.</summary>
+    public const string CursorTableName = "member_check_cursor";
+    public const string CursorId = "id";
+    public const string CursorRowId = "1";
+    public const string LastUserID = "lastuserid";
+
     /// <summary>Runs at every start. Idempotent.</summary>
     public static readonly string[] EnsureStatements =
     [
         $"CREATE TABLE IF NOT EXISTS {TableName} ({UserID} varchar(32) PRIMARY KEY, {LeftAt} timestamptz NOT NULL)",
+        $"CREATE TABLE IF NOT EXISTS {CursorTableName} ({CursorId} integer PRIMARY KEY, {LastUserID} varchar(32) NOT NULL)",
+        $"INSERT INTO {CursorTableName} ({CursorId}, {LastUserID}) VALUES ({CursorRowId}, '0') ON CONFLICT ({CursorId}) DO NOTHING",
     ];
 }
 
@@ -137,6 +145,34 @@ public interface IMemberDataRepo
 
     [Sql($"SELECT * FROM {MemberDepartureProps.TableName}")]
     Task<IList<MemberDeparture>> GetDepartures();
+
+    /// <summary>
+    /// Records that someone left at <paramref name="leftAt"/>, over an earlier date. Does nothing when the bot has no data
+    /// about them, unless <paramref name="storedElsewhere"/>: they have data outside the database.
+    /// </summary>
+    [Sql($@"
+    INSERT INTO {MemberDepartureProps.TableName} ({MemberDepartureProps.UserID}, {MemberDepartureProps.LeftAt})
+    SELECT @userId, @leftAt
+    WHERE @storedElsewhere OR EXISTS (SELECT 1 FROM ({StoredIds}) AS stored WHERE stored.{UserProps.UserID} = @userId)
+    ON CONFLICT ({MemberDepartureProps.UserID}) DO UPDATE SET {MemberDepartureProps.LeftAt} = EXCLUDED.{MemberDepartureProps.LeftAt}")]
+    Task RecordDeparture(string userId, DateTime leftAt, bool storedElsewhere);
+
+    /// <summary>Marks people found missing, keeping an earlier date. <paramref name="userIds"/> is a comma-separated list.</summary>
+    [Sql($@"
+    INSERT INTO {MemberDepartureProps.TableName} ({MemberDepartureProps.UserID}, {MemberDepartureProps.LeftAt})
+    SELECT missing, @leftAt FROM unnest(string_to_array(@userIds, ',')) AS missing
+    ON CONFLICT ({MemberDepartureProps.UserID}) DO NOTHING")]
+    Task MarkMissing(string userIds, DateTime leftAt);
+
+    /// <summary>For people who are back. <paramref name="userIds"/> is a comma-separated list.</summary>
+    [Sql($"DELETE FROM {MemberDepartureProps.TableName} WHERE {MemberDepartureProps.UserID} = ANY(string_to_array(@userIds, ','))")]
+    Task ClearDepartures(string userIds);
+
+    [Sql($"SELECT {MemberDepartureProps.LastUserID} FROM {MemberDepartureProps.CursorTableName} WHERE {MemberDepartureProps.CursorId} = {MemberDepartureProps.CursorRowId}")]
+    Task<string?> GetLastCheckedId();
+
+    [Sql($"UPDATE {MemberDepartureProps.CursorTableName} SET {MemberDepartureProps.LastUserID} = @userId WHERE {MemberDepartureProps.CursorId} = {MemberDepartureProps.CursorRowId}")]
+    Task SetLastCheckedId(string userId);
 
     #endregion
 }

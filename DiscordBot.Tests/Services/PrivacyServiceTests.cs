@@ -39,6 +39,8 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
 
     private static ulong NewId() => (ulong)Interlocked.Increment(ref _nextId);
 
+    private async Task<DateTime?> Departure(ulong id) => (await Data.GetDepartures()).SingleOrDefault(d => d.UserID == id.ToString())?.LeftAt;
+
     private async Task<int> NewBadge(string title) =>
         (await Badges.CreateBadge(new Badge { Title = title, Description = "For testing", CreatedAt = DateTime.UtcNow })).Id;
 
@@ -234,6 +236,84 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
 
     #endregion
 
+    #region Departures
+
+    [Fact]
+    public async Task Leaving_IsOnlyRecordedForPeopleWithData_RejoiningClearsIt()
+    {
+        ulong stored = NewId(), casinoOnly = NewId(), outside = NewId(), nothing = NewId();
+        await Users.IncrementKarma(stored.ToString());
+        await _db.Casino.GetOrCreateCasinoUser(casinoOnly.ToString());
+        _store.Entries[outside] = "note";
+        using var cts = new CancellationTokenSource();
+        var service = new MemberRetentionService(new DiscordSocketClient(), new GatewayAccess(IntentState.On, IntentState.On),
+            new BotSettings(), _db.Database, _privacy, _log, null!, cts);
+
+        foreach (var id in new[] { stored, casinoOnly, outside, nothing })
+            await service.OnLeftAsync(id);
+
+        Assert.InRange((await Departure(stored))!.Value, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddSeconds(5));
+        Assert.NotNull(await Departure(casinoOnly));
+        Assert.NotNull(await Departure(outside));
+        Assert.Null(await Departure(nothing));
+
+        await service.OnJoinedAsync(stored);
+        Assert.Null(await Departure(stored));
+    }
+
+    [Fact]
+    public async Task MarkingAsMissing_KeepsTheDate_LeavingAgainMovesIt()
+    {
+        var id = NewId();
+        await Users.IncrementKarma(id.ToString());
+        DateTime first = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), later = first.AddDays(10);
+
+        await Data.MarkMissing($"{id},{NewId()}", first);
+        await Data.MarkMissing(id.ToString(), later);
+        Assert.Equal(first, await Departure(id));
+
+        await Data.RecordDeparture(id.ToString(), later, false);
+        Assert.Equal(later, await Departure(id));
+        await Data.ClearDepartures($"{id},5");
+        Assert.Null(await Departure(id));
+    }
+
+    [Fact]
+    public async Task StoredIds_IncludePeopleOnlyNamedByOthers()
+    {
+        ulong member = NewId(), admin = NewId(), awarder = NewId(), target = NewId();
+        await _db.Casino.UpdateUserTokens(member.ToString(), 5, TransactionKind.Admin, new() { ["admin"] = admin.ToString(), ["action"] = "add" });
+        await _db.Database.CasinoQuery!.InsertTransaction(new TokenTransaction
+            { UserID = member.ToString(), TargetUserID = target.ToString(), Kind = TransactionKind.Gift, CreatedAt = DateTime.UtcNow });
+        await Award(member, await NewBadge("Stored"), awarder);
+
+        var ids = await Data.GetStoredIds();
+
+        foreach (var id in new[] { member, admin, awarder, target })
+            Assert.Contains(id.ToString(), ids);
+    }
+
+    [Fact]
+    public async Task Expiry_ErasesFromTheDatabase()
+    {
+        ulong gone = NewId(), stays = NewId();
+        await Users.IncrementKarma(gone.ToString());
+        await Users.IncrementKarma(stays.ToString());
+        await Data.RecordDeparture(gone.ToString(), DateTime.UtcNow.AddDays(-31), false);
+        // Everyone else in the shared database counts as a member.
+        var members = (await Data.GetStoredIds()).Where(id => ulong.TryParse(id, out _)).Select(id => ulong.Parse(id!)).Where(id => id != gone).ToHashSet();
+
+        var result = await new MemberExpiry(Data, new Only(members, gone), _privacy.IdsOutsideDatabase, _privacy.EraseAsync,
+            TimeSpan.FromDays(30), 10, dryRun: false, TimeSpan.Zero, TimeProvider.System).RunAsync(default);
+
+        Assert.Equal(1, result.Erased);
+        Assert.Null(await Users.GetUser(gone.ToString()));
+        Assert.Null(await Departure(gone));
+        Assert.NotNull(await Users.GetUser(stays.ToString()));
+    }
+
+    #endregion
+
     #region Reminders and the command
 
     [Fact]
@@ -311,14 +391,23 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
     [InlineData(false, false, false)]
     public void Info_OnlyPromisesDeletionThatIsOn(bool enabled, bool dryRun, bool promised)
     {
-        var settings = new BotSettings { LogRetention = new() { Enabled = enabled, DryRun = dryRun } };
+        var settings = new BotSettings { MemberDataRetention = new() { Enabled = enabled, DryRun = dryRun }, LogRetention = new() { Enabled = enabled, DryRun = dryRun } };
         var embed = PrivacySlashModule.InfoEmbed(settings);
 
+        Assert.Equal(promised, embed.Fields.Single(f => f.Name == "If you leave").Value.Contains("is deleted 30 days after"));
         Assert.Equal(promised, embed.Fields.Single(f => f.Name == "Logs").Value.Contains("They are deleted after 30 days"));
         Assert.Contains(PrivacyService.PolicyUrl, embed.Description);
     }
 
     #endregion
+
+    /// <summary>Knows who is a member; the one who is gone gets an explicit answer.</summary>
+    private sealed class Only(HashSet<ulong> members, ulong gone) : IMembershipSource
+    {
+        public IReadOnlySet<ulong>? CompleteMemberList() => members;
+        public Task<Membership> LookUpAsync(ulong userId, CancellationToken cancel) =>
+            Task.FromResult(userId == gone ? Membership.Gone : Membership.Member);
+    }
 
     private sealed class FakeStore : IMemberDataStore
     {

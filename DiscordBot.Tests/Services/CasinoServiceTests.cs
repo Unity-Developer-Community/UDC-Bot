@@ -34,7 +34,8 @@ public sealed class CasinoDatabaseFixture : IAsyncLifetime
             {
                 await Database.CasinoQuery!.TestCasinoConnection();
                 await Database.CasinoQuery!.GetRecentTransactions(1); // created right after the users table
-                await Database.MemberDataQuery.GetDepartures(); // the last statement of the startup
+                if (await Database.MemberDataQuery.GetLastCheckedId() is null) // the last statement of the startup
+                    throw new InvalidOperationException("The tables are not ready");
                 return;
             }
             catch when (DateTime.UtcNow < deadline)
