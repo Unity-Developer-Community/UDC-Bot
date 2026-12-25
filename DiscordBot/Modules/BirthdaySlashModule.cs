@@ -93,14 +93,14 @@ public class BirthdaySlashModule : InteractionModuleBase
     {
         try
         {
-            var searchUser = await DatabaseService.GetOrAddUser(user as SocketGuildUser);
-            if (searchUser == null)
+            var query = DatabaseService.Query;
+            if (user is not SocketGuildUser || query == null)
             {
                 await Context.Interaction.FollowupAsync($"Sorry, I couldn't access **{user.Username}**'s data.");
                 return;
             }
 
-            var birthday = await DatabaseService.Query.GetBirthday(searchUser.UserID);
+            var birthday = await query.GetBirthday(user.Id.ToString());
 
             if (birthday == null)
             {

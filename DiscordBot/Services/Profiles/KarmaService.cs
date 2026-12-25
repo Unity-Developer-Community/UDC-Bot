@@ -95,8 +95,7 @@ public class KarmaService
                 foreach (var mention in mentions)
                     await dbQuery.IncrementKarma(mention.Id.ToString());
 
-                var authorKarmaGiven = await dbQuery.GetKarmaGiven(messageParam.Author.Id.ToString());
-                await dbQuery.UpdateKarmaGiven(messageParam.Author.Id.ToString(), authorKarmaGiven + 1);
+                await dbQuery.IncrementKarmaGiven(messageParam.Author.Id.ToString());
             }
 
             sb.Append(".");

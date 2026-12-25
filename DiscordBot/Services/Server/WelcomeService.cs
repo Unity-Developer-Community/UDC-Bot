@@ -9,7 +9,6 @@ public class WelcomeService
     private const string ServiceName = "WelcomeService";
 
     private readonly DiscordSocketClient _client;
-    private readonly DatabaseService _databaseService;
     private readonly ILoggingService _loggingService;
 
     private readonly BotSettings _settings;
@@ -19,11 +18,10 @@ public class WelcomeService
 
     private readonly Color _welcomeColour = new Color(7, 84, 53);
 
-    public WelcomeService(DiscordSocketClient client, DatabaseService databaseService, ILoggingService loggingService,
+    public WelcomeService(DiscordSocketClient client, ILoggingService loggingService,
         BotSettings settings, CancellationTokenSource cts)
     {
         _client = client;
-        _databaseService = databaseService;
         _loggingService = loggingService;
         _settings = settings;
         _shutdownToken = cts.Token;
@@ -83,16 +81,15 @@ public class WelcomeService
     }
 
     // No DM on join: Discord's Developer Policy doesn't allow messaging members who didn't ask for it.
-    private async Task UserJoined(SocketGuildUser user)
+    private Task UserJoined(SocketGuildUser user)
     {
-        var socketTextChannel = _client.GetChannel(_settings.Channels.General.Id) as SocketTextChannel;
-        await _databaseService.GetOrAddUser(user);
-
         // We check if they're already in the welcome list, if they are we don't add them again to avoid double posts
         if (_welcomeNoticeUsers.Count == 0 || !_welcomeNoticeUsers.Exists(u => u.id == user.Id))
         {
             _welcomeNoticeUsers.Add((user.Id, DateTime.Now.AddSeconds(_settings.WelcomeMessageDelaySeconds)));
         }
+
+        return Task.CompletedTask;
     }
 
     // Welcomes users to the server after they've been connected for over x number of seconds.

@@ -40,7 +40,8 @@ public class ProfileCardService
             if (dbRepo == null)
                 return profileCardPath;
 
-            var userData = await dbRepo.GetUser(user.Id.ToString());
+            // No row until the member's first activity.
+            var userData = await dbRepo.GetUser(user.Id.ToString()) ?? new ServerUser { UserID = user.Id.ToString() };
 
             var xpTotal = userData.Exp;
             var xpRank = await dbRepo.GetLevelRank(userData.UserID, userData.Level);

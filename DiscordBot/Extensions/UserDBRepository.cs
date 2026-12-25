@@ -38,10 +38,16 @@ public static class UserProps
     public const string Birthday = nameof(ServerUser.Birthday);
 }
 
+/// <summary>
+/// A member gets their row on first activity, not when they join. A write that can come first must be an upsert: a plain
+/// UPDATE of a missing row changes nothing and reports nothing.
+/// </summary>
 public interface IServerUserRepo
 {
+    /// <summary>Returns the existing row when there already is one, so two first activities at once both succeed.</summary>
     [Sql($@"
     INSERT INTO {UserProps.TableName} ({UserProps.UserID}) VALUES (@{UserProps.UserID})
+    ON CONFLICT ({UserProps.UserID}) DO UPDATE SET {UserProps.UserID} = EXCLUDED.{UserProps.UserID}
     RETURNING *")]
     Task<ServerUser> InsertUser(ServerUser user);
 
@@ -69,15 +75,24 @@ public interface IServerUserRepo
 
     #region Update Values
 
-    [Sql($"UPDATE {UserProps.TableName} SET {UserProps.Karma} = {UserProps.Karma} + 1, {UserProps.KarmaWeekly} = {UserProps.KarmaWeekly} + 1, {UserProps.KarmaMonthly} = {UserProps.KarmaMonthly} + 1, {UserProps.KarmaYearly} = {UserProps.KarmaYearly} + 1 WHERE {UserProps.UserID} = @userId")]
+    [Sql($@"
+    INSERT INTO {UserProps.TableName} AS u ({UserProps.UserID}, {UserProps.Karma}, {UserProps.KarmaWeekly}, {UserProps.KarmaMonthly}, {UserProps.KarmaYearly})
+    VALUES (@userId, 1, 1, 1, 1)
+    ON CONFLICT ({UserProps.UserID}) DO UPDATE SET
+        {UserProps.Karma} = u.{UserProps.Karma} + 1, {UserProps.KarmaWeekly} = u.{UserProps.KarmaWeekly} + 1,
+        {UserProps.KarmaMonthly} = u.{UserProps.KarmaMonthly} + 1, {UserProps.KarmaYearly} = u.{UserProps.KarmaYearly} + 1")]
     Task IncrementKarma(string userId);
-    [Sql($"UPDATE {UserProps.TableName} SET {UserProps.KarmaGiven} = @karmaGiven WHERE {UserProps.UserID} = @userId")]
-    Task UpdateKarmaGiven(string userId, int karmaGiven);
+    [Sql($@"
+    INSERT INTO {UserProps.TableName} AS u ({UserProps.UserID}, {UserProps.KarmaGiven}) VALUES (@userId, 1)
+    ON CONFLICT ({UserProps.UserID}) DO UPDATE SET {UserProps.KarmaGiven} = u.{UserProps.KarmaGiven} + 1")]
+    Task IncrementKarmaGiven(string userId);
     [Sql($"UPDATE {UserProps.TableName} SET {UserProps.Exp} = @xp WHERE {UserProps.UserID} = @userId")]
     Task UpdateXp(string userId, long xp);
     [Sql($"UPDATE {UserProps.TableName} SET {UserProps.Level} = @level WHERE {UserProps.UserID} = @userId")]
     Task UpdateLevel(string userId, int level);
-    [Sql($"UPDATE {UserProps.TableName} SET {UserProps.DefaultCity} = @city WHERE {UserProps.UserID} = @userId")]
+    [Sql($@"
+    INSERT INTO {UserProps.TableName} ({UserProps.UserID}, {UserProps.DefaultCity}) VALUES (@userId, @city)
+    ON CONFLICT ({UserProps.UserID}) DO UPDATE SET {UserProps.DefaultCity} = EXCLUDED.{UserProps.DefaultCity}")]
     Task UpdateDefaultCity(string userId, string? city);
     [Sql($"UPDATE {UserProps.TableName} SET {UserProps.Birthday} = @birthday WHERE {UserProps.UserID} = @userId")]
     Task UpdateBirthday(string userId, DateTime? birthday);
