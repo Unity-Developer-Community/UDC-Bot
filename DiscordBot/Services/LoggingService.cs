@@ -57,52 +57,89 @@ public static class ExtendedLogSeverityExtensions
 public class LoggingService : ILoggingService
 {
     private const string ServiceName = "LoggingService";
+    // Ends a channel message that didn't fit. The console and the log file have the rest.
+    private const string CutMark = "… (cut)";
 
-    private readonly LogChannels _logChannels;
+    private readonly Func<LogTopic, IMessageChannel?> _channel;
     private readonly StartupReport _startupReport;
     private readonly LogFiles _files;
 
     public LoggingService(BotSettings settings, StartupReport startupReport, LogChannels logChannels, LogFiles files)
+        : this(startupReport, logChannels.Resolve, files)
     {
-        _files = files;
-        _logChannels = logChannels;
-        _startupReport = startupReport;
-
         if (settings.Channels.BotAnnouncement == null)
             LogToConsole($"[{ServiceName}] Error: Logging Channel not set in settings.json", LogSeverity.Error);
     }
 
+    internal LoggingService(StartupReport startupReport, Func<LogTopic, IMessageChannel?> channel, LogFiles files)
+    {
+        _files = files;
+        _channel = channel;
+        _startupReport = startupReport;
+    }
+
     public async Task Log(LogBehaviour behaviour, string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
     {
+        // The console and the file first: they don't depend on Discord.
         if (behaviour.HasFlag(LogBehaviour.Console))
             LogToConsole(message, severity);
-        if (behaviour.HasFlag(LogBehaviour.Channel))
-            await LogToChannel(message, severity, embed);
         if (behaviour.HasFlag(LogBehaviour.File))
             await LogToFile(message, severity);
+        if (behaviour.HasFlag(LogBehaviour.Channel))
+            await LogToChannel(message, severity, embed);
     }
 
     public async Task LogToChannel(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info, Embed? embed = null)
     {
-        if (_logChannels.Resolve(LogTopic.General) is not { } logChannel)
-            return;
-        // While starting, plain lines go into the startup report instead.
-        if (embed == null && _startupReport.TryCapture(message, severity))
-            return;
-        await logChannel.SendMessageAsync(message, false, embed);
+        // A message Discord refuses must not break the command or the loop that logged it.
+        try
+        {
+            if (_channel(LogTopic.General) is not { } logChannel)
+                return;
+            message = CutForChannel(message);
+            // While starting, plain lines go into the startup report instead.
+            if (embed == null && _startupReport.TryCapture(message, severity))
+                return;
+            await logChannel.SendMessageAsync(message, false, embed);
+        }
+        catch (Exception e)
+        {
+            LogToConsole($"[{ServiceName}] Couldn't post to the log channel: {Describe(e)}", ExtendedLogSeverity.Error);
+        }
+    }
+
+    /// <summary>The message as it fits in a channel: a longer one is cut, and ends with a mark that shows it.</summary>
+    private static string CutForChannel(string message)
+    {
+        if (message.Length <= Constants.MaxLengthChannelMessage)
+            return message;
+        var end = Constants.MaxLengthChannelMessage - CutMark.Length;
+        // Not between the two halves of an emoji.
+        if (char.IsHighSurrogate(message[end - 1]))
+            end--;
+        return message[..end] + CutMark;
     }
 
     public async Task<IUserMessage?> LogComponentsToChannel(MessageComponent components, IReadOnlyCollection<FileAttachment>? files = null, LogTopic topic = LogTopic.General)
     {
-        if (_logChannels.Resolve(topic) is not { } logChannel)
+        if (_channel(topic) is not { } logChannel)
             return null;
         if (files is { Count: > 0 })
             return await logChannel.SendFilesAsync(files, components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
         return await logChannel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
     }
 
-    public Task LogToFile(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info) =>
-        _files.AppendAsync($"[{severity}] - {message}");
+    public async Task LogToFile(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info)
+    {
+        try
+        {
+            await _files.AppendAsync($"[{severity}] - {message}");
+        }
+        catch (Exception e)
+        {
+            LogToConsole($"[{ServiceName}] Couldn't write to the log file: {e.Message}", ExtendedLogSeverity.Error);
+        }
+    }
 
     // Returns DateTime.Now in format: d/M/yy HH:mm:ss
     public static string ConsistentDateTimeFormat()

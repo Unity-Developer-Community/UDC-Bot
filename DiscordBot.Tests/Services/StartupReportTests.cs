@@ -15,6 +15,7 @@ public class StartupReportTests
         public List<string> Posts { get; } = [];
         public List<string> Edits { get; } = [];
         public List<string> Texts { get; } = [];
+        public string? RefusedText { get; init; }
 
         public Task<ulong?> PostAsync(MessageComponent card)
         {
@@ -36,6 +37,8 @@ public class StartupReportTests
 
         public Task SendTextAsync(string text)
         {
+            if (text == RefusedText)
+                return Task.FromException(new InvalidOperationException("Refused"));
             lock (_lock)
                 Texts.Add(text);
             return Task.CompletedTask;
@@ -199,5 +202,21 @@ public class StartupReportTests
         Assert.False(report.TryCapture("passes through", ExtendedLogSeverity.Info));
         report.MarkEagerServicesResolved();
         Assert.Empty(channel.Edits);
+    }
+
+    [Fact]
+    public async Task FirstPostFails_PostsTheOtherLines_WhenOneIsRefused()
+    {
+        var firstPost = new TaskCompletionSource<ulong?>();
+        var channel = new FakeChannel { FirstPost = firstPost, RefusedText = "second" };
+        var report = Report(channel);
+        Begin(report);
+        foreach (var line in new[] { "first", "second", "third" })
+            Assert.True(report.TryCapture(line, ExtendedLogSeverity.Info));
+
+        firstPost.SetResult(null);
+        await report.Completed.Task.WaitAsync(Wait);
+
+        Assert.Equal(["first", "third"], channel.Texts);
     }
 }

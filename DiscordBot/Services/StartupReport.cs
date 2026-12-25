@@ -265,7 +265,17 @@ public sealed class StartupReport
         }
         LoggingService.LogToConsole($"[{nameof(StartupReport)}] Couldn't post the startup report, posting its lines on their own", LogSeverity.Warning);
         foreach (var line in lines)
-            await _channel.SendTextAsync(line.Original);
+        {
+            // One that Discord refuses doesn't hold back the ones after it.
+            try
+            {
+                await _channel.SendTextAsync(line.Original);
+            }
+            catch (Exception e)
+            {
+                LoggingService.LogToConsole($"[{nameof(StartupReport)}] Couldn't post a line: {LoggingService.Describe(e)}", LogSeverity.Warning);
+            }
+        }
         Completed.TrySetResult();
     }
 
