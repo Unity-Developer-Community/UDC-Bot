@@ -232,6 +232,8 @@ public class AuditLogService
 
     private Task ThreadDeleted(Cacheable<SocketThreadChannel, ulong> thread)
     {
+        if (_botDeletions.Contains(thread.Id, DateTimeOffset.UtcNow))
+            return Task.CompletedTask;
         if (thread.HasValue && !_logChannels.IsPublicChannel(thread.Value))
             return Task.CompletedTask;
 

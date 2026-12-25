@@ -166,6 +166,7 @@ public class Program
         _services.GetRequiredService<MemoryLogService>();
         _services.GetRequiredService<LogRetentionService>();
         _services.GetRequiredService<MemberRetentionService>();
+        _services.GetRequiredService<TemporaryChannelService>();
         _services.GetRequiredService<UpdateService>();
 
         // The first slots render loads the art and builds the palette (about 2.7 s): do it now, not on a player's first spin.
@@ -242,6 +243,7 @@ public class Program
             .AddSingleton<IMemberDataStore>(sp => sp.GetRequiredService<UserExtendedService>())
             .AddSingleton<PrivacyService>()
             .AddSingleton<MemberRetentionService>()
+            .AddSingleton<TemporaryChannelService>()
             .BuildServiceProvider();
 
     private static void DeserializeSettings()

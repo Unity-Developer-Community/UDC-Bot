@@ -121,3 +121,13 @@ The message audit records a deleted or edited message, or a deleted thread, and 
 Why: a copy is read by whoever can read the log channel and lasts as long as the log does, not as long as the channel's own audience. The cost: edits and deletions in staff channels are no longer recorded.
 
 The quotes on an alert are only there for the moderator's decision, so a click on any of its buttons removes them. The spam guard itself still watches every channel, and its report shows the spam messages it removed wherever they were.
+
+## D16 Temporary channels remember which channels, never which messages
+
+The table `temporary_channels` holds the channel, its retention period and the bot's notice. `TemporaryChannelSweeper` finds old messages by asking Discord for those before a cutoff ID, as `LogSweeper` does (D9), so a run is one read of an almost empty channel, and the first run after a start needs no code of its own. For forums, `ForumExpiry` keeps in memory when a post was last active, only to avoid reading it again before it could expire.
+
+Why: a list of messages in memory has gaps after a reconnect and would have to be rebuilt at every start anyway. The channels are in the database and not in the settings, because an administrator changes them with a command, without a deploy.
+
+The notice is protected by its ID, not by its pin: Discord documents the Pin Messages permission for text channels, not for voice. Deletions get no audit card, because the audit would fill with messages that went as announced. The cost: what was deleted can't be looked up, so the retention period is also the time the staff have to act on a report.
+
+Rejected: extending `LogSweeper`, which only deletes the bot's own messages, one at a time, and keeps ID ranges for long log histories; a warning before a forum post expires, which would count as activity.
