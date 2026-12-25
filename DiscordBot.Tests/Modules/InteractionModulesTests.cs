@@ -43,6 +43,13 @@ public class InteractionModulesTests
             Assert.Equal(names.Distinct(), names);
             Assert.InRange(names.Count, 0, 15);
         }
+
+        // /help lists what any member can use.
+        var help = string.Join('\n', DiscordBot.Services.SlashHelp.Pages(service.SlashCommands));
+        Assert.Contains("`/remind add` : ", help);
+        Assert.Contains("`/quote` : ", help);
+        Assert.DoesNotContain("`/admin ", help);
+        Assert.Empty(DiscordBot.Services.SlashHelp.Pages(service.SlashCommands, "no such command"));
     }
 
     /// <summary>The command as members type it, without the slash.</summary>

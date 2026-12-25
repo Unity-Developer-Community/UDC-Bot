@@ -20,7 +20,10 @@ public class ServerModule : ModuleBase
     [Alias("command", "commands")]
     public async Task DisplayHelp()
     {
-        var commandMessages = CommandHandlingService.GetCommandListMessages("UserModule", false, true, false);
+        var commandMessages = CommandHandlingService.GetCommandListMessages("UserModule", false, true, false)
+            .Append($"-# Most of these are also slash commands: type `/` or use `/help`. " +
+                    $"If `{Settings.Prefix}` commands get no answer, start with a mention instead: `@{Context.Client.CurrentUser.Username} help`.")
+            .ToList();
         if (Context.Channel.Id != Settings.Channels.BotCommands.Id)
         {
             try

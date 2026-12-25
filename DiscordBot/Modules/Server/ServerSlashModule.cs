@@ -8,7 +8,7 @@ namespace DiscordBot.Modules.Server;
 
 public class ServerSlashModule : InteractionModuleBase
 {
-    public CommandHandlingService CommandHandlingService { get; set; } = null!;
+    public InteractionService InteractionService { get; set; } = null!;
     public WelcomeService WelcomeService { get; set; } = null!;
     public ServerService ServerService { get; set; } = null!;
     public BotSettings BotSettings { get; set; } = null!;
@@ -20,18 +20,17 @@ public class ServerSlashModule : InteractionModuleBase
     {
         await Context.Interaction.DeferAsync(ephemeral: true);
 
-        var helpEmbed = HelpEmbed(0, search);
-        if (helpEmbed.Item1 >= 0)
+        var (page, embed, pages) = HelpEmbed(0, search);
+        if (page >= 0 && pages > 1)
         {
             ComponentBuilder builder = new();
-            builder.WithButton("Next Page", $"user_module_help_next:{0}");
+            builder.WithButton("Next Page", $"user_module_help_next:{page}");
 
-            await Context.Interaction.FollowupAsync(embed: helpEmbed.Item2, ephemeral: true,
-                components: builder.Build());
+            await Context.Interaction.FollowupAsync(embed: embed, ephemeral: true, components: builder.Build());
         }
         else
         {
-            await Context.Interaction.FollowupAsync(embed: helpEmbed.Item2, ephemeral: true);
+            await Context.Interaction.FollowupAsync(embed: embed, ephemeral: true);
         }
     }
 
@@ -42,53 +41,39 @@ public class ServerSlashModule : InteractionModuleBase
 
         int page = int.Parse(pageString);
 
-        var helpEmbed = HelpEmbed(page + 1);
+        var (nextPage, embed, _) = HelpEmbed(page + 1);
         ComponentBuilder builder = new();
-        builder.WithButton("Next Page", $"user_module_help_next:{helpEmbed.Item1}");
+        builder.WithButton("Next Page", $"user_module_help_next:{nextPage}");
 
         await Context.Interaction.ModifyOriginalResponseAsync(msg =>
         {
             msg.Components = builder.Build();
-            msg.Embed = helpEmbed.Item2;
+            msg.Embed = embed;
         });
     }
 
-    private (int, Embed) HelpEmbed(int page, string search = "")
+    /// <summary>A page of the command list, its index (-1 for a search, which has one page) and how many there are.</summary>
+    private (int Page, Embed Embed, int Pages) HelpEmbed(int page, string search = "")
     {
         EmbedBuilder embedBuilder = new();
-        embedBuilder.Title = "Server Module Commands";
+        embedBuilder.Title = "Commands";
         embedBuilder.Color = Color.LighterGrey;
 
-        List<string>? helpMessages = null;
-        if (search == string.Empty)
+        var intro = $"Most of these also work as text commands: `{BotSettings.Prefix}help` lists those. " +
+                    "Right-click a member or message and pick Apps for a few more.\n\n";
+        var pages = SlashHelp.Pages(InteractionService.SlashCommands, search);
+        if (search != string.Empty)
         {
-            helpMessages = CommandHandlingService.GetCommandListMessages("ServerModule", false, true, false);
-
-            if (page >= helpMessages.Count)
-                page = 0;
-            else if (page < 0)
-                page = helpMessages.Count - 1;
-
-            embedBuilder.WithFooter(text: $"Page {page + 1} of {helpMessages.Count}");
-            embedBuilder.Description = helpMessages[page];
-        }
-        else
-        {
-            page = -1;
-            helpMessages = CommandHandlingService.SearchForCommand(("ServerModule", false, true, false), search);
-            if (helpMessages[0].Length > 0)
-            {
-                embedBuilder.WithFooter(text: $"Search results for {search}");
-                embedBuilder.Description = helpMessages[0];
-            }
-            else
-            {
-                embedBuilder.WithFooter(text: $"No results for {search}");
-                embedBuilder.Description = "No commands found";
-            }
+            embedBuilder.WithFooter(text: pages.Count > 0 ? $"Search results for {search}" : $"No results for {search}");
+            embedBuilder.Description = pages.Count > 0 ? intro + pages[0] : "No commands found";
+            return (-1, embedBuilder.Build(), 1);
         }
 
-        return (page, embedBuilder.Build());
+        if (page >= pages.Count || page < 0)
+            page = 0;
+        embedBuilder.WithFooter(text: $"Page {page + 1} of {pages.Count}");
+        embedBuilder.Description = intro + pages.ElementAtOrDefault(page);
+        return (page, embedBuilder.Build(), pages.Count);
     }
 
     #endregion

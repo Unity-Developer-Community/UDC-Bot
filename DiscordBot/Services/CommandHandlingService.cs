@@ -134,26 +134,6 @@ public class CommandHandlingService
         _commandListMessages[input] = commandListString.MessageSplitToSize();
     }
 
-    /// <summary> Returns a string that will fit in a discord message with commands that fit the search query. These results aren't cached making them a lot more expensive than GetCommandList, not enough to worry about, but not something you want to call in a service unless user is asking for the results directly.</summary>
-    public List<string> SearchForCommand((string moduleName, bool orderByName, bool includeArgs, bool includeModuleName) input, string search)
-    {
-        // If we don't have the command list, we need to build it.
-        var commandList = new StringBuilder();
-
-        // Gets all of the commands in the module, and sorts them by priority.
-        var commands = GetOrganizedCommandInfo(input, search);
-
-        foreach (var c in commands)
-        {
-            if (c.Name.ToLower().Contains(search.ToLower()))
-            {
-                commandList.Append($"**{(input.includeModuleName ? input.moduleName + " " : string.Empty)}{c.Name}** : {c.Summary} {GetArguments(input.includeArgs, c.Parameters)}\n");
-            }
-        }
-
-        return commandList.ToString().MessageSplitToSize();
-    }
-
     private string GetArguments(bool getArgs, IReadOnlyList<ParameterInfo> arguments)
     {
         if (!getArgs) return string.Empty;
