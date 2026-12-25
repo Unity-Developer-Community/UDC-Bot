@@ -1,4 +1,5 @@
 using System.Reflection;
+using Discord;
 using DiscordBot.Services.Server;
 
 namespace DiscordBot.Tests.Services;
@@ -37,6 +38,54 @@ public class ReminderServiceTests
         var soonest = Now.AddHours(1);
         var line = ReminderService.PendingLine([new ReminderItem { When = Now.AddDays(2) }, new ReminderItem { When = soonest }]);
         Assert.Equal($"2 pending, next due {AuditLogCards.Timestamp(new DateTimeOffset(soonest), 'R')}.", line);
+    }
+
+    [Theory]
+    [InlineData(-1, 0, ReminderRefusal.NotInTheFuture)]
+    [InlineData(28, 0, ReminderRefusal.TooSoon)]
+    [InlineData(29, 0, ReminderRefusal.None)]
+    [InlineData(31 * 24 * 3600, 0, ReminderRefusal.TooFar)]
+    [InlineData(3600, 9, ReminderRefusal.None)]
+    [InlineData(3600, 10, ReminderRefusal.TooMany)]
+    public void Check_KeepsTheLimits(int secondsAhead, int pending, ReminderRefusal expected) =>
+        Assert.Equal(expected, ReminderService.Check(Now.AddSeconds(secondsAhead), Now, pending));
+
+    [Fact]
+    public void CleanMessage_CutsTo100_AndNamesAnEmptyOne()
+    {
+        Assert.Equal(100, ReminderService.CleanMessage(new string('a', 101)).Length);
+        Assert.Equal("No message specified", ReminderService.CleanMessage(""));
+    }
+
+    [Theory]
+    [InlineData("hi @everyone", true)]
+    [InlineData("@here now", true)]
+    [InlineData("ping <@&123>", true)]
+    [InlineData("ask <@123> at 5", false)]
+    public void MentionsGroup_FindsRolesAndEveryone(string text, bool expected) =>
+        Assert.Equal(expected, ReminderService.MentionsGroup(text));
+
+    [Fact]
+    public void NameUserMentions_NamesKnownUsers_AndRemovesTheRest() =>
+        Assert.Equal("ask **Ann** and ", ReminderService.NameUserMentions("ask <@!1> and <@2>", id => id == 1 ? "Ann" : null));
+
+    // /remind add keeps the ID of the bot's reply, which the bot also reacts to: the owner is the one stored.
+    [Fact]
+    public void DueText_PingsTheStoredOwner_AndTheOthersWhoReacted()
+    {
+        var reminder = new ReminderItem { UserId = 1, MessageId = 50, Message = "tea" };
+
+        var text = ReminderService.DueText(reminder, [User(99, bot: true), User(1), User(2)]);
+
+        Assert.Equal($"Reminding <@1>: \"tea\"\n(<@2> also signed on {ReminderService.BotResponseEmoji})", text);
+        Assert.Equal("Reminding <@1>: \"tea\"", ReminderService.DueText(reminder, [User(99, bot: true), User(1)]));
+    }
+
+    private static IUser User(ulong id, bool bot = false)
+    {
+        var user = DispatchProxy.Create<IUser, FakeUser>();
+        ((FakeUser)(object)user).Set(id, bot);
+        return user;
     }
 
     /// <summary>A Discord user that only knows its ID and whether it is a bot.</summary>

@@ -50,57 +50,29 @@ public class ReminderModule : ModuleBase
         }
 
         var reminderDate = global::DiscordBot.Utils.Utils.ParseTimeFromString(time);
-        if (reminderDate < DateTime.Now)
+        switch (ReminderService.Check(Context.User.Id, reminderDate))
         {
-            // There isn't really a way to add negative time
-            await (ReplyAsync(
+            case ReminderRefusal.NotInTheFuture:
+                // There isn't really a way to add negative time
+                await (ReplyAsync(
 "Invalid format for reminder.\\nCorrect Syntax: ``!remindme <1hour5m> <optional message>``")
-                .DeleteAfterSeconds(seconds: 10) ?? Task.CompletedTask);
-            return;
+                    .DeleteAfterSeconds(seconds: 10) ?? Task.CompletedTask);
+                return;
+            case ReminderRefusal.TooFar:
+                await (ReplyAsync($"Reminders can be set at most {ReminderService.MaxReminderDelay.Days} days away.")
+                    .DeleteAfterSeconds(seconds: 10) ?? Task.CompletedTask);
+                return;
+            case ReminderRefusal.TooSoon:
+                await ReplyAsync("Reminders must be more than 30 seconds away!");
+                return;
+            case ReminderRefusal.TooMany:
+                // Tell them to delete some
+                await (ReplyAsync("You have too many reminders! Please delete some before adding more.")
+                    .DeleteAfterSeconds(seconds: 10) ?? Task.CompletedTask);
+                return;
         }
 
-        if (ReminderService.IsTooFarAway(reminderDate, DateTime.Now))
-        {
-            await (ReplyAsync($"Reminders can be set at most {ReminderService.MaxReminderDelay.Days} days away.")
-                .DeleteAfterSeconds(seconds: 10) ?? Task.CompletedTask);
-            return;
-        }
-
-        // Add 1 second so we don't count the second we're on now as a second past
-        reminderDate = reminderDate.AddSeconds(1);
-
-        var dateInSeconds = (uint)(reminderDate - DateTime.Now).TotalSeconds;
-        if (dateInSeconds < 30)
-        {
-            await ReplyAsync("Reminders must be more than 30 seconds away!");
-            return;
-        }
-
-        // Check if user has to many reminders and tell them to delete some if so
-        if (ReminderService.UserHasTooManyReminders(Context.User.Id))
-        {
-            await (ReplyAsync("You have too many reminders! Please delete some before adding more.")
-                .DeleteAfterSeconds(seconds: 10) ?? Task.CompletedTask);
-            return;
-        }
-
-        // if message is longer than 100 characters, truncate it
-        if (message.Length > 100)
-            message = message[..100];
-
-        if (message == string.Empty)
-            message = "No message specified";
-
-        var reminder = new ReminderItem
-        {
-            UserId = Context.User.Id,
-            MessageId = Context.Message.Id,
-            ChannelId = Context.Channel.Id,
-            Message = message,
-            When = reminderDate
-        };
-
-        ReminderService.AddReminder(reminder);
+        ReminderService.Set(Context.User.Id, Context.Channel.Id, Context.Message.Id, message, reminderDate);
         await Context.Message.AddReactionAsync(ReminderService.BotResponseEmoji);
         var formattedTime = global::DiscordBot.Utils.Utils.FormatTime((uint)(reminderDate - DateTime.Now).TotalSeconds);
         await (ReplyAsync(
@@ -151,21 +123,10 @@ public class ReminderModule : ModuleBase
             return;
         }
 
-        var embed = new EmbedBuilder();
-        embed.WithTitle($"{user.Username} Reminders");
-        embed.WithColor(new Color(0x89CFF0));
-        int index = 1;
-        foreach (var reminder in reminders)
-        {
-            var msgLink = global::DiscordBot.Utils.Utils.MessageLinkBack(Context.Guild.Id, reminder.ChannelId, reminder.MessageId);
-            var timeLeft = global::DiscordBot.Utils.Utils.FormatTime((uint)(reminder.When - DateTime.Now).TotalSeconds);
-            embed.AddField(
-                $"#{index++} | {timeLeft}",
-                $"[Link]({msgLink}) \"{reminder.Message}\"");
-        }
+        var embed = ReminderService.ListEmbed(user.Username, Context.Guild.Id, reminders);
         if (await Context.Guild.GetChannelAsync(Settings.Channels.BotCommands.Id) is IMessageChannel botCommands)
             await (botCommands
-                .SendMessageAsync(Context.User.Mention, false, embed.Build())
+                .SendMessageAsync(Context.User.Mention, false, embed)
                 .DeleteAfterSeconds(seconds: 30) ?? Task.CompletedTask);
     }
 

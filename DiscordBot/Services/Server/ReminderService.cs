@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Discord.WebSocket;
 using DiscordBot.Settings;
 
@@ -13,13 +14,25 @@ public class ReminderItem
     public DateTime When { get; set; }
 }
 
+/// <summary>Why a new reminder isn't accepted.</summary>
+public enum ReminderRefusal
+{
+    None,
+    /// <summary>The time couldn't be read, or isn't ahead of now.</summary>
+    NotInTheFuture,
+    TooFar,
+    TooSoon,
+    TooMany,
+}
+
 public class ReminderService : IMemberDataStore
 {
     private const string ServiceName = "ReminderService";
     /// <summary>The name of the reminders in a member's export.</summary>
     public const string StoreName = "Reminders";
 
-    // Bot responds to reminder request, any users who also use this emoji on the message will be pinged when the reminder is triggered.
+    // The bot reacts with this to a reminder's message (the member's "!remindme", or its own reply to /remind add).
+    // Anyone else who reacts with it is pinged too when the reminder is due.
     public static readonly Emoji BotResponseEmoji = new("✅");
 
     public bool IsRunning { get; private set; }
@@ -38,7 +51,12 @@ public class ReminderService : IMemberDataStore
     private readonly CancellationToken _shutdownToken;
 
     private const int _maxUserReminders = 10;
-    /// <summary>Discord's privileged-intent review requires stored message content to be kept 30 days or less.</summary>
+    private const int _maxMessageLength = 100;
+    private const int _minDelaySeconds = 30;
+    /// <summary>
+    /// How far ahead a reminder can be set, and so how long its text is stored. Discord's privileged-intent application
+    /// asks whether message content is kept longer than 30 days; it is not a documented limit.
+    /// </summary>
     public static readonly TimeSpan MaxReminderDelay = TimeSpan.FromDays(30);
 
     public ReminderService(DiscordSocketClient client, ILoggingService loggingService, BotSettings settings,
@@ -101,12 +119,78 @@ public class ReminderService : IMemberDataStore
             _nearestReminder = reminder.When;
     }
 
-    public bool UserHasTooManyReminders(ulong userId)
+    public static bool IsTooFarAway(DateTime when, DateTime now) => when - now > MaxReminderDelay;
+
+    /// <summary>Whether <paramref name="userId"/> can set a reminder for <paramref name="when"/>.</summary>
+    public ReminderRefusal Check(ulong userId, DateTime when) => Check(when, DateTime.Now, GetUserReminders(userId).Count);
+
+    internal static ReminderRefusal Check(DateTime when, DateTime now, int pending)
     {
-        return GetUserReminders(userId).Count >= _maxUserReminders;
+        if (when < now) return ReminderRefusal.NotInTheFuture;
+        if (IsTooFarAway(when, now)) return ReminderRefusal.TooFar;
+        // Plus the second that Set adds.
+        if ((uint)(when.AddSeconds(1) - now).TotalSeconds < _minDelaySeconds) return ReminderRefusal.TooSoon;
+        return pending >= _maxUserReminders ? ReminderRefusal.TooMany : ReminderRefusal.None;
     }
 
-    public static bool IsTooFarAway(DateTime when, DateTime now) => when - now > MaxReminderDelay;
+    /// <summary>The text as it is stored: cut to the limit, with a placeholder when there is none.</summary>
+    public static string CleanMessage(string message)
+    {
+        if (message.Length > _maxMessageLength)
+            message = message[.._maxMessageLength];
+        return message == string.Empty ? "No message specified" : message;
+    }
+
+    /// <summary>True for text that names a role, <c>@everyone</c> or <c>@here</c>, which a reminder may not.</summary>
+    public static bool MentionsGroup(string text) => Regex.IsMatch(text, @"@everyone|@here|<@&\d+>");
+
+    /// <summary>Replaces user mentions with the bold name from <paramref name="name"/>, or removes them when it has none.</summary>
+    public static string NameUserMentions(string text, Func<ulong, string?> name) => Regex.Replace(text, @"<@!?(\d+)>",
+        match => ulong.TryParse(match.Groups[1].Value, out var id) && name(id) is { } found ? found.ToBold() : "");
+
+    /// <summary>
+    /// Stores a reminder that passed <see cref="Check(ulong, DateTime)"/>. <paramref name="messageId"/> is the message the
+    /// reminder replies to when due, and whose reactions say who else to ping.
+    /// </summary>
+    public void Set(ulong userId, ulong channelId, ulong messageId, string message, DateTime when) =>
+        AddReminder(new ReminderItem
+        {
+            UserId = userId,
+            MessageId = messageId,
+            ChannelId = channelId,
+            Message = CleanMessage(message),
+            // Plus 1 second so we don't count the second we're on now as a second past.
+            When = when.AddSeconds(1),
+        });
+
+    /// <summary>A member's reminders, numbered as <c>removereminder</c> and <c>/remind remove</c> count them.</summary>
+    public static Embed ListEmbed(string username, ulong guildId, IReadOnlyList<ReminderItem> reminders)
+    {
+        var embed = new EmbedBuilder()
+            .WithTitle($"{username} Reminders")
+            .WithColor(new Color(0x89CFF0));
+        var index = 1;
+        foreach (var reminder in reminders)
+        {
+            var msgLink = global::DiscordBot.Utils.Utils.MessageLinkBack(guildId, reminder.ChannelId, reminder.MessageId);
+            var timeLeft = global::DiscordBot.Utils.Utils.FormatTime((uint)Math.Max(0, (reminder.When - DateTime.Now).TotalSeconds));
+            embed.AddField(
+                $"#{index++} | {timeLeft}",
+                $"[Link]({msgLink}) \"{reminder.Message}\"");
+        }
+        return embed.Build();
+    }
+
+    /// <summary>
+    /// The reply to a due reminder. The owner comes from the reminder, not from the message it replies to: that one is
+    /// the bot's own for <c>/remind add</c>.
+    /// </summary>
+    internal static string DueText(ReminderItem reminder, IEnumerable<IUser> reactors)
+    {
+        var text = $"Reminding {MentionUtils.MentionUser(reminder.UserId)}: \"{reminder.Message}\"";
+        var others = string.Join(" ", reactors.Where(u => !u.IsBot && u.Id != reminder.UserId).Select(u => u.Mention));
+        return others.Length == 0 ? text : $"{text}\n({others} also signed on {BotResponseEmoji})";
+    }
 
     public List<ReminderItem> GetUserReminders(ulong userId)
     {
@@ -199,35 +283,22 @@ public class ReminderService : IMemberDataStore
                             continue;
                     }
 
-                    IUserMessage? message = null;
                     var channel = _client.GetChannel(reminder.ChannelId) as SocketTextChannel;
                     if (channel != null)
-                        message = await channel.GetMessageAsync(reminder.MessageId) as IUserMessage;
-
-                    // We reply to their original message
-                    if (message != null)
                     {
-                        string botResponse = $"Reminding {message.Author.Mention}: \"{reminder.Message}\"";
-                        // Get the people who reacted to the message 
-                        var includeUsers = await message.GetReactionUsersAsync(BotResponseEmoji, 10).FlattenAsync();
-                        string extraUsers = string.Empty;
-                        foreach (IUser includeUser in includeUsers)
+                        try
                         {
-                            if (includeUser.IsBot)
+                            if (await ReplyToReminder(channel, reminder))
                                 continue;
-                            if (includeUser.Id == message.Author.Id)
-                                continue;
-
-                            extraUsers += $"{includeUser.Mention} ";
                         }
-                        extraUsers = extraUsers.TrimEnd();
-
-                        // If there are any extra users, we add them to the bot response
-                        if (extraUsers != string.Empty)
-                            botResponse += $"\n({extraUsers} also signed on {BotResponseEmoji})";
-
-                        await message.ReplyAsync(botResponse);
-                        continue;
+                        catch (Exception e)
+                        {
+                            // /remind add works in channels the bot can't read or post in.
+                            await _loggingService.LogChannelAndFile(
+                                $"[{ServiceName}] Couldn't send a reminder in <#{channel.Id}>: {e.Message}",
+                                ExtendedLogSeverity.LowWarning);
+                            continue;
+                        }
                     }
                     // If channel is null we get the bot command channel, and send the message there
                     channel ??= _client.GetChannel(_botCommandsChannel.Id) as SocketTextChannel;
@@ -236,7 +307,7 @@ public class ReminderService : IMemberDataStore
 
                     if (channel != null)
                         await channel.SendMessageAsync(
-                            $"{user.Mention} reminder: \"{reminder.Message}\"");
+                            $"{user.Mention} reminder: \"{reminder.Message}\"", allowedMentions: UsersOnly);
                 }
 
                 // Find the nearest reminder in _reminders and set if there is at least 1 reminder
@@ -259,6 +330,21 @@ public class ReminderService : IMemberDataStore
             await _loggingService.LogChannelAndFile($"Reminder Service has crashed.\nException Msg: {e.Message}.", ExtendedLogSeverity.Warning);
             IsRunning = false;
         }
+    }
+
+    // A reminder can't ping a role or everyone, whatever its text says.
+    private static AllowedMentions UsersOnly => new(AllowedMentionTypes.Users);
+
+    /// <summary>Replies to the reminder's message; false when that message is gone.</summary>
+    private static async Task<bool> ReplyToReminder(SocketTextChannel channel, ReminderItem reminder)
+    {
+        if (await channel.GetMessageAsync(reminder.MessageId) is not IUserMessage message)
+            return false;
+
+        // Get the people who reacted to the message
+        var reactors = await message.GetReactionUsersAsync(BotResponseEmoji, 10).FlattenAsync();
+        await message.ReplyAsync(DueText(reminder, reactors), allowedMentions: UsersOnly);
+        return true;
     }
 
     public bool RestartService()
