@@ -17,6 +17,12 @@ public class WebClientTests
         }
     }
 
+    private sealed class FailingHandler(Exception error) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(error);
+    }
+
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
@@ -59,5 +65,35 @@ public class WebClientTests
 
         Assert.Equal("not found page", await client.GetContent("https://unity.com/blog/x"));
         Assert.Equal(WebClient.UserAgent, Assert.Single(handler.Requests).Headers.UserAgent.ToString());
+    }
+
+    [Fact]
+    public async Task GetHtmlDocument_FailedStatus_StillReturnsThePage()
+    {
+        var (client, _) = Create(HttpStatusCode.NotFound, "<h1>Page not found</h1>");
+
+        var page = await client.GetHtmlDocument("https://unity.com/blog/x");
+
+        Assert.Equal("Page not found", page!.DocumentNode.InnerText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetHtmlDocument_NoAnswerOrATimeout_ReturnsNull(bool timeout)
+    {
+        Exception error = timeout ? new TaskCanceledException("Timed out", new TimeoutException()) : new HttpRequestException("No connection");
+        var client = new WebClient(new StubFactory(new FailingHandler(error)));
+
+        Assert.Null(await client.GetHtmlDocument("https://unity.com/blog/x"));
+    }
+
+    [Fact]
+    public async Task GetHtmlDocument_CancelledByTheCaller_Throws()
+    {
+        var client = new WebClient(new StubFactory(new FailingHandler(new TaskCanceledException())));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetHtmlDocument("https://unity.com/blog/x", new CancellationToken(canceled: true)));
     }
 }

@@ -24,7 +24,7 @@ public static class ErrorCodeDocs
         };
 
         HtmlDocument? errorPage = null;
-        string usedUrl = string.Empty;
+        string? usedUrl = null;
 
         foreach (var url in urls)
         {
@@ -40,6 +40,11 @@ public static class ErrorCodeDocs
         if (errorPage == null)
             return (null, $"Failed to locate {error} error page, however you should try google the error code, there is likely documentation for it.");
 
+        var notFound = $"Couldn't find documentation for error code {error}.";
+        // Both addresses answered "Page not found".
+        if (usedUrl == null)
+            return (null, notFound);
+
         // We try to pull the first header and pray it contains the error code
         // We grab the first h1 inside the "main" tag, or has class main-column
         string header = errorPage.DocumentNode.SelectSingleNode("//main//h1")?
@@ -49,7 +54,7 @@ public static class ErrorCodeDocs
             .InnerText ?? string.Empty;
 
         if (string.IsNullOrEmpty(header))
-            return (null, $"Couldn't find documentation for error code {error}.");
+            return (null, notFound);
 
         // Construct an Embed, Title "C# Error Code: {error}", Description: {summary}, with a link to {url}{error}
         var embed = new EmbedBuilder()

@@ -75,7 +75,7 @@ public class WebClient : IWebClient
     }
 
     /// <summary>
-    /// Returns the Html document of a url, or null if the request fails.
+    /// Returns the Html document of a url, or null if the request fails, times out or has an empty answer.
     /// Internally calls GetContent and parses the result.
     /// </summary>
     public async Task<HtmlDocument?> GetHtmlDocument(string url, CancellationToken cancellationToken = default)
@@ -83,16 +83,21 @@ public class WebClient : IWebClient
         try
         {
             var html = await GetContent(url, cancellationToken);
+            // What GetContent gives for a failed request.
+            if (string.IsNullOrWhiteSpace(html))
+                return null;
             var doc = new HtmlDocument();
             doc.LoadHtml(html);
             return doc;
         }
-        catch (OperationCanceledException)
+        // A timeout throws this too, without the caller having cancelled.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception e)
         {
+            LoggingService.LogToConsole($"[WebClient] Failed to get a page from {InternetExtensions.HostForLog(url)}: {e.Message}", ExtendedLogSeverity.LowWarning);
             return null;
         }
     }
