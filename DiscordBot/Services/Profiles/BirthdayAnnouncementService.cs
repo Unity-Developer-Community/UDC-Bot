@@ -1,4 +1,5 @@
 using Discord.WebSocket;
+using DiscordBot.Domain;
 using DiscordBot.Settings;
 using DiscordBot.Utils;
 
@@ -158,7 +159,7 @@ public class BirthdayAnnouncementService
                     continue;
                 }
                 
-                var age = CalculateAge(userRecord.Birthday.Value, DateTime.Today);
+                var age = Birthdays.Age(userRecord.Birthday.Value, DateTime.Today);
                 birthdays.Add(new BirthdayInfo 
                 { 
                     Name = user.DisplayName ?? user.Username, 
@@ -175,22 +176,6 @@ public class BirthdayAnnouncementService
         }
 
         return birthdays;
-    }
-
-    private int? CalculateAge(DateTime birthDate, DateTime today)
-    {
-        if (birthDate.Year == 1900 || birthDate.Year == today.Year)
-        {
-            return null; // No year information available or invalid year
-        }
-
-        var age = today.Year - birthDate.Year;
-        if (today.Month < birthDate.Month || (today.Month == birthDate.Month && today.Day < birthDate.Day))
-        {
-            age--;
-        }
-
-        return age;
     }
 
     private string FormatBirthdayAnnouncement(BirthdayInfo birthday)

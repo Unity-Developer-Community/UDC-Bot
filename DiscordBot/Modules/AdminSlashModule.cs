@@ -1075,7 +1075,7 @@ public class AdminSlashModule : InteractionModuleBase
                 return;
             }
 
-            if (!TryParseBirthdayInput(date, out var birthday))
+            if (!Birthdays.TryParse(date, out var birthday))
             {
                 await Context.Interaction.FollowupAsync("Invalid date format. Please use DD/MM/YYYY or DD/MM format (e.g., 15/03/1990 or 15/03).", ephemeral: true);
                 return;
@@ -1091,7 +1091,7 @@ public class AdminSlashModule : InteractionModuleBase
                 }
 
                 await DatabaseService.Query.UpdateBirthday(user.UserID, birthday);
-                await Context.Interaction.FollowupAsync($"Set **{targetUser.DisplayName}**'s birthday to **{FormatBirthday(birthday)}**. 🎂", ephemeral: true);
+                await Context.Interaction.FollowupAsync($"Set **{targetUser.DisplayName}**'s birthday to **{Birthdays.Format(birthday)}**. 🎂", ephemeral: true);
                 await LoggingService.LogAction(
                     $"[BirthdayAdminSet] actor={Context.User.Id} target={targetUser.Id}",
                     ExtendedLogSeverity.Info);
@@ -1273,7 +1273,7 @@ public class AdminSlashModule : InteractionModuleBase
                 displayName = guildUser?.DisplayName ?? $"Unknown User ({entry.UserID})";
             }
 
-            var birthdayText = entry.Birthday.HasValue ? FormatBirthday(entry.Birthday.Value) : "Unknown date";
+            var birthdayText = entry.Birthday.HasValue ? Birthdays.Format(entry.Birthday.Value) : "Unknown date";
             return $"{index}. {birthdayText} - {displayName}";
         }
 
@@ -1311,46 +1311,6 @@ public class AdminSlashModule : InteractionModuleBase
             }
 
             return chunks;
-        }
-
-        private static string FormatBirthday(DateTime birthday)
-        {
-            var provider = CultureInfo.InvariantCulture;
-            var birthdayString = birthday.ToString("MMMM dd", provider);
-            if (birthday.Year != 1900)
-            {
-                birthdayString += $", {birthday.Year}";
-            }
-
-            return birthdayString;
-        }
-
-        private static bool TryParseBirthdayInput(string input, out DateTime birthday)
-        {
-            birthday = default;
-
-            if (string.IsNullOrWhiteSpace(input))
-            {
-                return false;
-            }
-
-            var provider = CultureInfo.InvariantCulture;
-
-            // Parse as a date-only value, then force UTC kind for PostgreSQL timestamptz writes.
-            if (DateTime.TryParseExact(input, "d/M/yyyy", provider, DateTimeStyles.None, out birthday))
-            {
-                birthday = DateTime.SpecifyKind(birthday, DateTimeKind.Utc);
-                return true;
-            }
-
-            // Try parsing without year (DD/MM) - use 1900 as sentinel value
-            if (DateTime.TryParseExact(input, "d/M", provider, DateTimeStyles.None, out var tempDate))
-            {
-                birthday = DateTime.SpecifyKind(new DateTime(1900, tempDate.Month, tempDate.Day), DateTimeKind.Utc);
-                return true;
-            }
-
-            return false;
         }
     }
 

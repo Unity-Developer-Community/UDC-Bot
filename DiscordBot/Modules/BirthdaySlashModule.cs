@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text;
 using Discord.Interactions;
 using Discord.WebSocket;
+using DiscordBot.Domain;
 using DiscordBot.Extensions;
 using DiscordBot.Services;
 
@@ -63,7 +63,7 @@ public class BirthdaySlashModule : InteractionModuleBase
                 {
                     var displayName = await ResolveDisplayName(userBirthday.UserID);
                     var age = userBirthday.Birthday.HasValue
-                        ? CalculateAge(userBirthday.Birthday.Value, birthdayGroup.NextDate)
+                        ? Birthdays.Age(userBirthday.Birthday.Value, birthdayGroup.NextDate)
                         : null;
                     var ageString = age.HasValue ? $" (turns {age.Value})" : "";
 
@@ -112,29 +112,13 @@ public class BirthdaySlashModule : InteractionModuleBase
             var guildUser = await Context.Guild.GetUserAsync(user.Id);
             var displayName = guildUser?.DisplayName ?? user.Username;
 
-            var provider = CultureInfo.InvariantCulture;
-            string birthdayString;
-            string ageString = "";
-
-            // Check if year is meaningful (not 1900 which indicates no year specified)
-            if (birthday.Value.Year != 1900)
-            {
-                birthdayString = birthday.Value.ToString("dd MMMM yyyy", provider);
-                var age = CalculateAge(birthday.Value, DateTime.Today);
-                if (age.HasValue)
-                {
-                    ageString = $" ({age}yo)";
-                }
-            }
-            else
-            {
-                birthdayString = birthday.Value.ToString("dd MMMM", provider);
-            }
+            var age = Birthdays.Age(birthday.Value, DateTime.Today);
+            var ageString = age.HasValue ? $" ({age}yo)" : "";
 
             var embed = new EmbedBuilder()
                 .WithColor(Color.Blue)
                 .WithTitle($"🎂 {displayName}'s Birthday")
-                .WithDescription($"**{birthdayString}**{ageString}")
+                .WithDescription($"**{Birthdays.FormatDayFirst(birthday.Value)}**{ageString}")
                 .WithFooter($"Use `/bday set` to add or update your birthday")
                 .Build();
 
@@ -149,11 +133,11 @@ public class BirthdaySlashModule : InteractionModuleBase
 
     [SlashCommand("set", "Set your birthday")]
     public async Task SetBirthday(
-        [Summary(description: "Your birthday in DD/MM/YYYY or DD/MM format (e.g., 15/03/1990 or 15/03)")] string date)
+        [Summary(description: "DD/MM/YYYY or DD/MM: the year is optional (e.g., 15/03/1990 or 15/03)")] string date)
     {
         await Context.Interaction.DeferAsync(ephemeral: true);
 
-        if (!TryParseBirthdayInput(date, out var birthday))
+        if (!Birthdays.TryParse(date, out var birthday))
         {
             await Context.Interaction.FollowupAsync("Invalid date format. Please use DD/MM/YYYY or DD/MM format (e.g., 15/03/1990 or 15/03).", ephemeral: true);
             return;
@@ -169,7 +153,10 @@ public class BirthdaySlashModule : InteractionModuleBase
             }
 
             await DatabaseService.Query.UpdateBirthday(user.UserID, birthday);
-            await Context.Interaction.FollowupAsync($"Your birthday has been set to **{FormatBirthday(birthday)}**! 🎂", ephemeral: true);
+            var seen = Birthdays.HasYear(birthday)
+                ? "Everyone in the server can see it, and your age. To remove the year, set it again as DD/MM."
+                : "Everyone in the server can see it.";
+            await Context.Interaction.FollowupAsync($"Your birthday has been set to **{Birthdays.Format(birthday)}**! 🎂\n{seen}", ephemeral: true);
         }
         catch (Exception e)
         {
@@ -209,27 +196,6 @@ public class BirthdaySlashModule : InteractionModuleBase
         }
     }
 
-
-    private static string FormatBirthday(DateTime birthday)
-    {
-        var provider = CultureInfo.InvariantCulture;
-        var birthdayString = birthday.ToString("MMMM dd", provider);
-        if (birthday.Year != 1900)
-            birthdayString += $", {birthday.Year}";
-        return birthdayString;
-    }
-
-    private static DateTime GetNextBirthdayOccurrence(DateTime birthday, DateTime today)
-    {
-        var nextDate = new DateTime(today.Year, birthday.Month, birthday.Day);
-        if (nextDate < today)
-        {
-            nextDate = new DateTime(today.Year + 1, birthday.Month, birthday.Day);
-        }
-
-        return nextDate;
-    }
-
     private static string FormatUpcomingTimeframe(DateTime today, DateTime nextOccurrence)
     {
         var daysUntil = (nextOccurrence - today).Days;
@@ -264,7 +230,7 @@ public class BirthdaySlashModule : InteractionModuleBase
 
         return allBirthdays
             .Where(u => u.Birthday.HasValue)
-            .GroupBy(u => GetNextBirthdayOccurrence(u.Birthday!.Value, today))
+            .GroupBy(u => Birthdays.Next(u.Birthday!.Value, today))
             .OrderBy(g => g.Key)
             .Take(numberOfDates)
             .Select(g => new UpcomingBirthdayGroup
@@ -273,48 +239,6 @@ public class BirthdaySlashModule : InteractionModuleBase
                 Users = g.OrderBy(u => u.UserID).ToList()
             })
             .ToList();
-    }
-
-    private int? CalculateAge(DateTime birthDate, DateTime referenceDate)
-    {
-        if (birthDate.Year == 1900 || birthDate.Year == referenceDate.Year)
-        {
-            return null; // No year information available or invalid year
-        }
-
-        var age = referenceDate.Year - birthDate.Year;
-        if (referenceDate.Month < birthDate.Month || (referenceDate.Month == birthDate.Month && referenceDate.Day < birthDate.Day))
-        {
-            age--;
-        }
-
-        return age;
-    }
-
-    private bool TryParseBirthdayInput(string input, out DateTime birthday)
-    {
-        birthday = default;
-
-        if (string.IsNullOrWhiteSpace(input))
-            return false;
-
-        var provider = CultureInfo.InvariantCulture;
-
-        // Parse as a date-only value, then force UTC kind for PostgreSQL timestamptz writes.
-        if (DateTime.TryParseExact(input, "d/M/yyyy", provider, DateTimeStyles.None, out birthday))
-        {
-            birthday = DateTime.SpecifyKind(birthday, DateTimeKind.Utc);
-            return true;
-        }
-
-        // Try parsing without year (DD/MM) - use 1900 as sentinel value
-        if (DateTime.TryParseExact(input, "d/M", provider, DateTimeStyles.None, out var tempDate))
-        {
-            birthday = DateTime.SpecifyKind(new DateTime(1900, tempDate.Month, tempDate.Day), DateTimeKind.Utc);
-            return true;
-        }
-
-        return false;
     }
 
     private sealed class UpcomingBirthdayGroup

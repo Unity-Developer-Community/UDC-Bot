@@ -118,8 +118,18 @@ public interface IServerUserRepo
 
     #region Birthday Queries
 
-    /// <summary>Get all users whose birthday is today (ignoring year)</summary>
-    [Sql($"SELECT {UserProps.UserID}, {UserProps.Birthday} FROM {UserProps.TableName} WHERE {UserProps.Birthday} IS NOT NULL AND EXTRACT(MONTH FROM {UserProps.Birthday}) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM {UserProps.Birthday}) = EXTRACT(DAY FROM CURRENT_DATE)")]
+    /// <summary>
+    /// Get all users whose birthday is today (ignoring year). Outside leap years, those born on 29 February count on
+    /// the 28th, as in <c>Birthdays.InYear</c>.
+    /// </summary>
+    [Sql($@"
+    SELECT {UserProps.UserID}, {UserProps.Birthday}
+    FROM {UserProps.TableName}
+    WHERE (EXTRACT(MONTH FROM {UserProps.Birthday}) = EXTRACT(MONTH FROM CURRENT_DATE)
+            AND EXTRACT(DAY FROM {UserProps.Birthday}) = EXTRACT(DAY FROM CURRENT_DATE))
+        OR (EXTRACT(MONTH FROM {UserProps.Birthday}) = 2 AND EXTRACT(DAY FROM {UserProps.Birthday}) = 29
+            AND EXTRACT(MONTH FROM CURRENT_DATE) = 2 AND EXTRACT(DAY FROM CURRENT_DATE) = 28
+            AND EXTRACT(DAY FROM CURRENT_DATE + 1) = 1)")]
     Task<IList<ServerUser>> GetTodaysBirthdays();
 
     /// <summary>Get all users with a defined birthday, sorted by month/day.</summary>
