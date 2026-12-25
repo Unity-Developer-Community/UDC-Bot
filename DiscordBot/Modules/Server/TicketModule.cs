@@ -14,6 +14,7 @@ public class TicketModule : ModuleBase
 
     public CommandHandlingService CommandHandlingService { get; set; } = null!;
     public BotSettings Settings { get; set; } = null!;
+    public TicketService TicketService { get; set; } = null!;
 
     #endregion
 
@@ -26,37 +27,12 @@ public class TicketModule : ModuleBase
     {
         await Context.Message.DeleteCommandMessageAsync(BotDeletions);
 
-        var categoryExist = (await Context.Guild.GetCategoriesAsync()).Any(category => category.Id == Settings.Channels.ComplaintCategoryId);
-
-        var hash = Context.User.Id.ToString().GetSha256().Substring(0, 8);
-        var channelName = ParseToDiscordChannel($"{Settings.Channels.ComplaintPrefix}-{hash}");
-
-        var channels = await Context.Guild.GetChannelsAsync();
-        // Check if channel with same name already exist in the Complaint Category (if it exists).
-        if (channels.Any(channel => channel.Name == channelName && (!categoryExist || ((INestedChannel)channel).CategoryId == Settings.Channels.ComplaintCategoryId)))
+        var (opened, _) = await TicketService.OpenComplaintAsync(Context.Guild, Context.User, Context.Client.CurrentUser);
+        if (!opened)
         {
             await ReplyAsync($"{Context.User.Mention}, you already have an open complaint! Please use that channel!")
                 .DeleteAfterSeconds(15)!;
-            return;
         }
-
-        var newChannel = await Context.Guild.CreateTextChannelAsync(channelName, x =>
-        {
-            if (categoryExist) x.CategoryId = Settings.Channels.ComplaintCategoryId;
-        });
-
-        var userPerms = new OverwritePermissions(viewChannel: PermValue.Allow);
-        var modRole = Context.Guild.Roles.First(r => r.Id == Settings.Roles.Moderator);
-        await newChannel.AddPermissionOverwriteAsync(Context.Guild.EveryoneRole, new OverwritePermissions(viewChannel: PermValue.Deny));
-        await newChannel.AddPermissionOverwriteAsync(Context.User, userPerms);
-        await newChannel.AddPermissionOverwriteAsync(modRole, userPerms);
-        await newChannel.AddPermissionOverwriteAsync(Context.Client.CurrentUser, userPerms);
-
-        await newChannel.SendMessageAsync(
-            $"The content of this conversation will stay strictly between you {Context.User.Mention} and the {modRole.Mention}.\n" +
-            "Please stay civil, any insults or offensive language could see you punished.\n" +
-            "Do not ping anyone and wait until a staff member is free to examine your complaint.");
-        await newChannel.SendMessageAsync("A staff member will be able to close this chat by doing `!ticket close`.");
     }
 
     /// <summary>
@@ -123,8 +99,6 @@ public class TicketModule : ModuleBase
 
     internal static bool IsCategoryFull(IEnumerable<ulong?> channelCategoryIds, ulong categoryId) =>
         channelCategoryIds.Count(id => id == categoryId) >= MaxChannelsPerCategory;
-
-    private string ParseToDiscordChannel(string channelName) => channelName.ToLower().Replace(" ", "-");
 
     #region CommandList
     [RequireModerator]
