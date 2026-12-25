@@ -9,7 +9,6 @@ public class BotSettings
     public string AssetsRootPath { get; set; } = "./Assets";
     public char Prefix { get; set; }
     public ulong GuildId { get; set; }
-    public bool LogCommandExecutions { get; set; } = true;
     public int WelcomeMessageDelaySeconds { get; set; } = 300;
     public string WikipediaSearchPage { get; set; } = string.Empty;
 
@@ -141,7 +140,6 @@ public class ChannelSettings
     public ChannelInfo UnityNews { get; set; } = null!;
     public ChannelInfo UnityReleases { get; set; } = null!;
     public ChannelInfo Rules { get; set; } = null!;
-    public ChannelInfo Meme { get; set; } = null!;
     public ChannelInfo BirthdayAnnouncement { get; set; } = null!;
     public ChannelInfo AutoMod { get; set; } = null!;
 

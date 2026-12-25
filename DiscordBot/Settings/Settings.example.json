@@ -26,7 +26,6 @@
     "UnityDiscussion": { "desc": "Unity discussion channel: a short card of each blog post", "id": "0" },
     "Rules": { "desc": "Rules Channel", "id": "0" },
     "GenericHelp": { "desc": "Unity-Help Channel", "id": "0" },
-    "Meme": { "desc": "Meme Channel", "id": "0" },
     "BirthdayAnnouncement": { "desc": "Channel for birthday announcements", "id": "0" },
     "AutoMod": { "desc": "AutoMod channel, shared with Wick and Discord AutoMod", "id": "0" },
     "ComplaintCategoryId": "0",

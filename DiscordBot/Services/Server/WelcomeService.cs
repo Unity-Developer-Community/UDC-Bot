@@ -18,10 +18,6 @@ public class WelcomeService
     private readonly List<(ulong id, DateTime time)> _welcomeNoticeUsers = new();
 
     private readonly Color _welcomeColour = new Color(7, 84, 53);
-    public int WaitingWelcomeMessagesCount => _welcomeNoticeUsers.Count;
-
-    public DateTime NextWelcomeMessage =>
-        _welcomeNoticeUsers.Any() ? _welcomeNoticeUsers.Min(x => x.time) : DateTime.MaxValue;
 
     public WelcomeService(DiscordSocketClient client, DatabaseService databaseService, ILoggingService loggingService,
         BotSettings settings, CancellationTokenSource cts)

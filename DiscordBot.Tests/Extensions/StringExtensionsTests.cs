@@ -105,48 +105,6 @@ public class StringExtensionsTests
     }
 
     [Fact]
-    public void EscapeDiscordMarkup_EscapesSpecialChars()
-    {
-        var result = "hello *world* ~test~ __under__ `code`".EscapeDiscordMarkup();
-        Assert.Contains(@"\*", result);
-        Assert.Contains(@"\~", result);
-        Assert.Contains(@"\_", result);
-        Assert.Contains(@"\`", result);
-    }
-
-    [Fact]
-    public void EscapeDiscordMarkup_NoSpecialChars_Unchanged()
-    {
-        Assert.Equal("hello world", "hello world".EscapeDiscordMarkup());
-    }
-
-    [Theory]
-    [InlineData("HELLO WORLD!", true)]
-    [InlineData("ABC 123", false)]
-    [InlineData("Hello", false)]
-    [InlineData("ALL CAPS!!!", true)]
-    public void IsAllCaps_ReturnsExpected(string input, bool expected)
-    {
-        Assert.Equal(expected, input.IsAllCaps());
-    }
-
-    [Theory]
-    [InlineData("hello", "Hello")]
-    [InlineData("", "")]
-    [InlineData("A", "A")]
-    [InlineData("abc", "Abc")]
-    public void ToCapitalizeFirstLetter_ReturnsExpected(string input, string expected)
-    {
-        Assert.Equal(expected, input.ToCapitalizeFirstLetter());
-    }
-
-    [Fact]
-    public void ToCapitalizeFirstLetter_Null_ReturnsEmpty()
-    {
-        Assert.Equal(string.Empty, ((string)null!).ToCapitalizeFirstLetter());
-    }
-
-    [Fact]
     public void ToCommaList_SingleItem()
     {
         Assert.Equal("apples", new[] { "apples" }.ToCommaList());

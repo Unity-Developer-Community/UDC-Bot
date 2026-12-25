@@ -24,8 +24,6 @@ public class DuelService
     {
     }
 
-    public bool IsDuelActive(string duelKey) => _activeDuels.ContainsKey(duelKey);
-
     public bool TryStartDuel(string duelKey, ulong challengerId, ulong opponentId)
     {
         string reverseKey = $"{opponentId}_{challengerId}";

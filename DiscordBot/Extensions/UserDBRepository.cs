@@ -44,8 +44,6 @@ public interface IServerUserRepo
     INSERT INTO {UserProps.TableName} ({UserProps.UserID}) VALUES (@{UserProps.UserID})
     RETURNING *")]
     Task<ServerUser> InsertUser(ServerUser user);
-    [Sql($"DELETE FROM {UserProps.TableName} WHERE {UserProps.UserID} = @userId")]
-    Task RemoveUser(string userId);
 
     [Sql($"SELECT * FROM {UserProps.TableName} WHERE {UserProps.UserID} = @userId")]
     Task<ServerUser> GetUser(string userId);
@@ -71,8 +69,6 @@ public interface IServerUserRepo
 
     #region Update Values
 
-    [Sql($"UPDATE {UserProps.TableName} SET {UserProps.Karma} = @karma WHERE {UserProps.UserID} = @userId")]
-    Task UpdateKarma(string userId, int karma);
     [Sql($"UPDATE {UserProps.TableName} SET {UserProps.Karma} = {UserProps.Karma} + 1, {UserProps.KarmaWeekly} = {UserProps.KarmaWeekly} + 1, {UserProps.KarmaMonthly} = {UserProps.KarmaMonthly} + 1, {UserProps.KarmaYearly} = {UserProps.KarmaYearly} + 1 WHERE {UserProps.UserID} = @userId")]
     Task IncrementKarma(string userId);
     [Sql($"UPDATE {UserProps.TableName} SET {UserProps.KarmaGiven} = @karmaGiven WHERE {UserProps.UserID} = @userId")]
@@ -110,24 +106,6 @@ public interface IServerUserRepo
     /// <summary>Get all users whose birthday is today (ignoring year)</summary>
     [Sql($"SELECT {UserProps.UserID}, {UserProps.Birthday} FROM {UserProps.TableName} WHERE {UserProps.Birthday} IS NOT NULL AND EXTRACT(MONTH FROM {UserProps.Birthday}) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM {UserProps.Birthday}) = EXTRACT(DAY FROM CURRENT_DATE)")]
     Task<IList<ServerUser>> GetTodaysBirthdays();
-
-    /// <summary>Get the next upcoming birthday user(s)</summary>
-    [Sql($@"
-    SELECT {UserProps.UserID}, {UserProps.Birthday}
-    FROM {UserProps.TableName}
-    WHERE {UserProps.Birthday} IS NOT NULL
-    ORDER BY
-        CASE
-            WHEN (EXTRACT(MONTH FROM {UserProps.Birthday}) * 100 + EXTRACT(DAY FROM {UserProps.Birthday})) >= (EXTRACT(MONTH FROM CURRENT_DATE) * 100 + EXTRACT(DAY FROM CURRENT_DATE))
-            THEN (EXTRACT(MONTH FROM {UserProps.Birthday}) * 100 + EXTRACT(DAY FROM {UserProps.Birthday}))
-            ELSE (EXTRACT(MONTH FROM {UserProps.Birthday}) * 100 + EXTRACT(DAY FROM {UserProps.Birthday})) + 1231
-        END
-    LIMIT 1")]
-    Task<ServerUser> GetNextBirthday();
-
-    /// <summary>Get all users whose birthday is on a specific month and day (ignoring year)</summary>
-    [Sql($"SELECT {UserProps.UserID}, {UserProps.Birthday} FROM {UserProps.TableName} WHERE {UserProps.Birthday} IS NOT NULL AND EXTRACT(MONTH FROM {UserProps.Birthday}) = @month AND EXTRACT(DAY FROM {UserProps.Birthday}) = @day")]
-    Task<IList<ServerUser>> GetBirthdaysOnDate(int month, int day);
 
     /// <summary>Get all users with a defined birthday, sorted by month/day.</summary>
     [Sql($@"

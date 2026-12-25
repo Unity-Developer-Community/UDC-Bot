@@ -36,7 +36,6 @@ public enum LogBehaviour
     Console = 1,
     Channel = 2,
     File = 4,
-    CommandFile = 8,
     // Common combinations
     ChannelAndFile = Channel | File,
     ConsoleChannelAndFile = Console | Channel | File,
@@ -44,16 +43,6 @@ public enum LogBehaviour
 
 public static class ExtendedLogSeverityExtensions
 {
-    public static LogSeverity ToLogSeverity(this ExtendedLogSeverity severity)
-    {
-        return severity switch
-        {
-            ExtendedLogSeverity.Positive => LogSeverity.Info,
-            ExtendedLogSeverity.LowWarning => LogSeverity.Warning,
-            _ => (LogSeverity)severity
-        };
-    }
-
     public static ExtendedLogSeverity ToExtended(this LogSeverity severity)
     {
         return (ExtendedLogSeverity)severity;
@@ -73,7 +62,6 @@ public class LoggingService : ILoggingService
     // Configuration
     private const long MaxLogSize = 1024 * 1024 * 2; // 2MB
     private const long FileCheckInterval = 1000 * 60 * 60 * 1; // 1 Hour
-    private readonly bool _logCommandExecutions;
 
     // Where backup files go
     private readonly string _backupLogFilePath;
@@ -87,7 +75,6 @@ public class LoggingService : ILoggingService
     {
         _logChannels = logChannels;
         _startupReport = startupReport;
-        _logCommandExecutions = settings.LogCommandExecutions;
 
         // Paths
         _backupLogFilePath = settings.ServerRootPath + @"/log_backups/";
@@ -111,8 +98,6 @@ public class LoggingService : ILoggingService
         if (behaviour.HasFlag(LogBehaviour.Channel))
             await LogToChannel(message, severity, embed);
         if (behaviour.HasFlag(LogBehaviour.File))
-            await LogToFile(message, severity);
-        if (_logCommandExecutions && behaviour.HasFlag(LogBehaviour.CommandFile))
             await LogToFile(message, severity);
     }
 
@@ -186,12 +171,6 @@ public class LoggingService : ILoggingService
     }
 
     #region Console Messages
-    // Logs message to console without changing the colour
-    public static void LogConsole(string message)
-    {
-        Console.WriteLine($"[{ConsistentDateTimeFormat()}] {message}");
-    }
-
     public static void LogToConsole(string message, ExtendedLogSeverity severity = ExtendedLogSeverity.Info)
     {
         ConsoleColor restoreColour = Console.ForegroundColor;

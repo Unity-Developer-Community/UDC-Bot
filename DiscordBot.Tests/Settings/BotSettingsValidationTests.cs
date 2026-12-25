@@ -22,7 +22,6 @@ public class BotSettingsValidationTests
             Rules = new ChannelInfo { Id = 7 },
             GenericHelp = new ChannelInfo { Id = 9 },
             BirthdayAnnouncement = new ChannelInfo { Id = 10 },
-            Meme = new ChannelInfo { Id = 11 },
             UnityDiscussion = new ChannelInfo { Id = 12 },
         }
     };

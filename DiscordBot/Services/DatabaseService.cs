@@ -263,30 +263,6 @@ public class DatabaseService : ICasinoDatabase
         }
     }
 
-    public async Task DeleteUser(ulong id)
-    {
-        try
-        {
-            var query = Query;
-            if (query == null) return;
-            var user = await query.GetUser(id.ToString());
-            if (user != null)
-                await query.RemoveUser(user.UserID);
-        }
-        catch (Exception e)
-        {
-            await _logging.Log(LogBehaviour.Console | LogBehaviour.File,
-                $"Error when trying to delete user {id.ToString()} from the database : {e}", ExtendedLogSeverity.Warning);
-        }
-    }
-
-    public async Task<bool> UserExists(ulong id)
-    {
-        var query = Query;
-        if (query == null) return false;
-        return (await query.GetUser(id.ToString()) != null);
-    }
-
     /// <summary>Creates or upgrades the badge tables. Returns the badge count, or null when the tables were just created.</summary>
     private async Task<long?> InitializeBadgeTables(DbConnection c)
     {

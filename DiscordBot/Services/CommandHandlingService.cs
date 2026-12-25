@@ -27,7 +27,6 @@ public class CommandHandlingService
 
     // While not the most attractive solution, it works, and is fairly cheap compared to the last solution.
     // Tuple of string moduleName, bool orderByName = false, bool includeArgs = true, bool includeModuleName = true for a dictionary
-    private readonly Dictionary<(string moduleName, bool orderByName, bool includeArgs, bool includeModuleName), string> _commandList = new();
     private readonly Dictionary<(string moduleName, bool orderByName, bool includeArgs, bool includeModuleName), List<string>> _commandListMessages = new();
 
     public CommandHandlingService(
@@ -116,20 +115,6 @@ public class CommandHandlingService
         return commandResults;
     }
 
-    /// <summary> Generates a command list that can provide users with information. Commands require [Command][Summary] and [Priority](If not ordering by name)
-    /// The results are cached, so this method can be called frequently without performance issues.</summary>  <remarks>Strongly suggest using GetCommandListMessages</remarks>
-    /// <returns>A large string with all the formatted commands, may be over text limits and shouldn't be sent directly to user.</returns>
-    public string GetCommandList(string moduleName, bool orderByName = false, bool includeArgs = true, bool includeModuleName = true)
-    {
-        var tupleKey = (moduleName, orderByName, includeArgs, includeModuleName);
-        if (!_commandList.TryGetValue(tupleKey, out string? commandResults))
-        {
-            GenerateCommandListOutputs(tupleKey);
-            commandResults = _commandList[tupleKey];
-        }
-        return commandResults;
-    }
-
     private void GenerateCommandListOutputs(
         (string moduleName, bool orderByName, bool includeArgs, bool includeModuleName) input)
     {
@@ -146,7 +131,6 @@ public class CommandHandlingService
         }
 
         string commandListString = commandList.ToString();
-        _commandList[input] = commandListString;
         _commandListMessages[input] = commandListString.MessageSplitToSize();
     }
 

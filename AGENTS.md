@@ -27,7 +27,7 @@ docker build -f CasinoWeb/Dockerfile .            # the casino image, built from
 | `DiscordBot/Modules/<domain>/` | Discord command handlers (text and slash) |
 | `DiscordBot/Services/<domain>/` | Business logic, background tasks, event handlers |
 | `DiscordBot/Domain/` | Pure logic and models: casino games (`Casino/`), dice notation (`Dice/`) |
-| `DiscordBot/Utils/`, `DiscordBot/Data/` | Shared helpers (`IWebClient`, serialization, math) and static data loaders (`FuzzTable`, `UnityAPI`) |
+| `DiscordBot/Utils/`, `DiscordBot/Data/` | Shared helpers (`IWebClient`, serialization, math) and static data loaders (`FuzzTable`) |
 | `DiscordBot/Extensions/` | Extension methods and the Insight.Database repository interfaces (`*Repository.cs`) |
 | `DiscordBot/Attributes/` | Custom preconditions (`RequireModerator`, `RequireAdmin`, `BotCommandChannel`, …) |
 | `DiscordBot/Skin/` | Profile card renderer: one `ISkinModule` per drawn element, layout in `Assets/skins/skin.json` |

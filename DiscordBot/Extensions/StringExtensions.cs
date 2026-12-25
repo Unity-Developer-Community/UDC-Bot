@@ -1,7 +1,6 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using DiscordBot.Properties;
 
 namespace DiscordBot.Extensions;
 
@@ -57,13 +56,6 @@ public static class StringExtensions
         return container;
     }
 
-    /// <summary>
-    ///     Adds a backslash behind each special character used by Discord to make a message appear plain-text.
-    /// </summary>
-    /// <param name="content"></param>
-    /// <returns></returns>
-    public static string EscapeDiscordMarkup(this string content) => Regex.Replace(content, @"([\\~\\_\`\*\`])", "\\$1");
-
     public static int CalculateLevenshteinDistance(this string source1, string source2) //O(n*m)
     {
         var source1Length = source1.Length;
@@ -99,8 +91,6 @@ public static class StringExtensions
         return matrix[source1Length, source2Length];
     }
 
-    public static string AsCodeBlock(this string code, string language = "cs") => Resources.DiscordCodeBlock.Replace("{code}", code).Replace("{language}", language);
-
     public static string GetSha256(this string input)
     {
         var data = SHA256.HashData(Encoding.UTF8.GetBytes(input));
@@ -110,21 +100,6 @@ public static class StringExtensions
         for (var i = 0; i < data.Length; i++) sb.Append(data[i].ToString("x2"));
 
         return sb.ToString();
-    }
-
-    /// <summary>
-    /// Returns true if the string contains only upper case characters, including spaces and all punctuation ie; "I NEED HELP!?!?!?!#$?!" will return true 
-    /// </summary>
-    public static bool IsAllCaps(this string str)
-    {
-        return Regex.IsMatch(str, @"^[A-Z\s\p{P}]+$");
-    }
-
-    public static string ToCapitalizeFirstLetter(this string str)
-    {
-        if (string.IsNullOrEmpty(str))
-            return string.Empty;
-        return char.ToUpper(str[0]) + str[1..];
     }
 
     /// <summary>
