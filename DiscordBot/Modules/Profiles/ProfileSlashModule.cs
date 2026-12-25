@@ -1,3 +1,4 @@
+using System.IO;
 using Discord.Interactions;
 using Discord.WebSocket;
 
@@ -61,7 +62,9 @@ public class ProfileSlashModule : InteractionModuleBase<SocketInteractionContext
             }
 
             // Matches the legacy !profile behaviour, which cleared the card after 3 minutes to limit clutter.
-            var card = await Context.Interaction.FollowupWithFileAsync(profileCardPath);
+            IUserMessage card;
+            try { card = await Context.Interaction.FollowupWithFileAsync(profileCardPath, $"{user.Username}-profile.png"); }
+            finally { File.Delete(profileCardPath); }
             await (card.DeleteAfterTime(minutes: 3) ?? Task.CompletedTask);
         }
         catch (Exception e)

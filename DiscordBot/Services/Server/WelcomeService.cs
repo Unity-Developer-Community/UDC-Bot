@@ -1,4 +1,3 @@
-using System.IO;
 using Discord.WebSocket;
 using DiscordBot.Settings;
 
@@ -26,11 +25,7 @@ public class WelcomeService
         _settings = settings;
         _shutdownToken = cts.Token;
 
-        /* Make sure folders we require exist */
-        if (!Directory.Exists($"{_settings.ServerRootPath}/images/profiles/"))
-        {
-            Directory.CreateDirectory($"{_settings.ServerRootPath}/images/profiles/");
-        }
+        ProfileCardService.PrepareFolder(_settings.ServerRootPath);
 
         /*
          Event subscriptions

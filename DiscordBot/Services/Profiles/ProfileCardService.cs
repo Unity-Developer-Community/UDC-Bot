@@ -26,10 +26,27 @@ public class ProfileCardService
         _xpService = xpService;
     }
 
+    private static string Folder(string serverRootPath) => $"{serverRootPath}/images/profiles";
+
+    /// <summary>
+    /// Creates the folder for the cards. A card is deleted once it is posted, so any that is still there was left by a crash
+    /// or by an older version, which kept them under the member's username.
+    /// </summary>
+    public static void PrepareFolder(string serverRootPath)
+    {
+        var folder = Directory.CreateDirectory(Folder(serverRootPath));
+        foreach (var card in folder.EnumerateFiles("*-profile.png"))
+        {
+            try { card.Delete(); }
+            catch (Exception e) { LoggingService.LogToConsole($"[{nameof(ProfileCardService)}] Couldn't delete an old profile card: {e.Message}", LogSeverity.Warning); }
+        }
+    }
+
     private SkinData? GetSkinData() =>
         JsonConvert.DeserializeObject<SkinData>(File.ReadAllText($"{_settings.AssetsRootPath}/skins/skin.json"),
             new SkinModuleJsonConverter());
 
+    /// <summary>Draws the card into a new file, which the caller deletes. Empty when it failed.</summary>
     public async Task<string> GenerateProfileCard(IUser user)
     {
         string profileCardPath = string.Empty;
@@ -138,7 +155,7 @@ public class ProfileCardService
                 background.Composite(l, (int)layer.StartX, (int)layer.StartY, CompositeOperator.Over);
             }
 
-            profileCardPath = $"{_settings.ServerRootPath}/images/profiles/{user.Username}-profile.png";
+            profileCardPath = $"{Folder(_settings.ServerRootPath)}/{Guid.NewGuid():N}-profile.png";
 
             using var result = profileCard.Mosaic();
             result.Write(profileCardPath);
