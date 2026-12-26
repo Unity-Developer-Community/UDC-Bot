@@ -263,6 +263,10 @@ public class ReminderServiceTests
         Directory.Delete(reminders.SavedFile);
         reminders.Log.Fails = false;
         Assert.True(reminders.Service.RestartService());
+        // The restarted loop saves at once: wait for it, so that the folder isn't deleted meanwhile.
+        for (var i = 0; i < 100 && !File.Exists(reminders.SavedFile); i++)
+            await Task.Delay(100);
+        Assert.True(File.Exists(reminders.SavedFile));
     }
 
     [Fact]

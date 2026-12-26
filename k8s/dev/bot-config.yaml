@@ -94,14 +94,14 @@ data:
 
             "LogRetention": {
                 "Enabled": true,
-                "DryRun": true,
+                "DryRun": false,
                 "Days": 30,
                 "MaxDeletesPerRun": 500
             },
 
             "MemberDataRetention": {
                 "Enabled": true,
-                "DryRun": true,
+                "DryRun": false,
                 "DaysAfterLeaving": 30,
                 "MaxChecksPerRun": 5000
             }

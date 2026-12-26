@@ -16,7 +16,7 @@ docker build -f CasinoWeb/Dockerfile .            # the casino image, built from
 ```
 
 - The bot reads `Settings/`, `SERVER/` and `Assets/` relative to its working directory, so run it from `DiscordBot/` (or set the IDE's working directory there).
-- CI (`.github/workflows/ci.yml`) runs restore, build and test in Release on PRs to `master` and `dev`.
+- CI (`.github/workflows/ci.yml`) runs restore, build and test in Release on PRs to `master` and `dev`. The log has failures and totals; `.github/scripts/test_summary.py` lists every test, grouped, on the run's summary page.
 - `EnforceCodeStyleInBuild` is on: `.editorconfig` analyzer warnings show up in `dotnet build`.
 
 ## Layout
