@@ -128,7 +128,7 @@ spec:
                 - ALL
       containers:
         - name: bot
-          image: ghcr.io/unity-developer-community/udc-bot-dev:01d98bc
+          image: ghcr.io/unity-developer-community/udc-bot-dev:4b576a5
           volumeMounts:
             - name: app-settings
               mountPath: /app/Settings
