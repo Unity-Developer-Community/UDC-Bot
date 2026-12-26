@@ -29,10 +29,17 @@ jobs:
         run: dotnet restore
 
       - name: Build
-        run: dotnet build --configuration Release --no-restore
+        # NoSummary: without it every warning is printed twice.
+        run: dotnet build --configuration Release --no-restore -consoleLoggerParameters:NoSummary
 
       - name: Test
-        run: dotnet test --configuration Release --no-build --verbosity normal
+        id: test
+        # At the default verbosity only failures and totals are printed; the next step shows the rest, grouped.
+        run: dotnet test --configuration Release --no-build --logger trx --results-directory TestResults
+
+      - name: Test summary
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: python3 .github/scripts/test_summary.py TestResults
 
   client:
     name: Casino client
@@ -58,6 +65,7 @@ jobs:
         run: npm run lint
 
       - name: Test
+        id: test
         run: npm test
 
       - name: Build

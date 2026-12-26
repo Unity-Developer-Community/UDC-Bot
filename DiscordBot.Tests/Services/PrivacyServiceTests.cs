@@ -346,6 +346,8 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
     {
         var folder = Directory.CreateTempSubdirectory("udc-reminders-");
         using var cts = new CancellationTokenSource();
+        // Before the service starts, so that its loop never saves while the folder is deleted. Erasing saves by itself.
+        cts.Cancel();
         try
         {
             var settings = new BotSettings { ServerRootPath = folder.FullName };
@@ -366,7 +368,6 @@ public class PrivacyServiceTests : IClassFixture<CasinoDatabaseFixture>
         }
         finally
         {
-            cts.Cancel();
             folder.Delete(recursive: true);
         }
     }
