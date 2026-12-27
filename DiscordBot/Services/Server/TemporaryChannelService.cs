@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Discord.Net;
 using Discord.Rest;
@@ -12,6 +13,7 @@ namespace DiscordBot.Services.Server;
 /// Channels that clean up after themselves (<c>/admin temporary</c>). Every hour, deletes messages older than the channel's
 /// retention period (<see cref="TemporaryChannelSweeper"/>), or a forum's posts without activity for that long
 /// (<see cref="ForumExpiry"/>). Which channels these are is in the database, nothing about their messages is stored.
+/// An administrator can also have a channel cleaned at once and completely (<see cref="StartCleaning"/>).
 /// It needs neither privileged intent.
 /// </summary>
 public sealed class TemporaryChannelService
@@ -32,6 +34,13 @@ public sealed class TemporaryChannelService
     private const int MaxSlowDeletesPerRun = 500;
     private const int MaxPostsPerRun = 200;
 
+    // For a clean-up that an administrator started. It has no limit, but works in rounds: each starts at the current cutoff,
+    // so messages that expire meanwhile don't wait until an old history is gone.
+    private static readonly TimeSpan CleaningPause = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan CleaningRetryPause = TimeSpan.FromMinutes(2);
+    private const int MaxPerCleaningRound = 100;
+    internal const int MaxStuckRounds = 5;
+
     private static readonly Color AccentColour = new(0x5865F2);
 
     private readonly DiscordSocketClient _client;
@@ -42,10 +51,12 @@ public sealed class TemporaryChannelService
     private readonly ILoggingService _logging;
     private readonly CancellationToken _shutdownToken;
     private readonly TemporaryChannelSweeper _sweeper;
-    private readonly Dictionary<ulong, ForumExpiry> _forums = [];
+    private readonly TemporaryChannelSweeper _cleaningSweeper;
+    private readonly ConcurrentDictionary<ulong, ForumExpiry> _forums = [];
 
-    private readonly object _currentLock = new();
-    private (ulong ChannelId, CancellationTokenSource Cts)? _current;
+    // At most one per channel: the hourly run, or a clean-up that an administrator started.
+    private readonly object _runsLock = new();
+    private readonly Dictionary<ulong, ChannelRun> _runs = [];
 
     public TemporaryChannelService(DiscordSocketClient client, DatabaseService database, BotDeletionRegistry botDeletions, LogChannels logChannels,
         BotSettings settings, ILoggingService logging, CancellationTokenSource cts)
@@ -58,6 +69,7 @@ public sealed class TemporaryChannelService
         _logging = logging;
         _shutdownToken = cts.Token;
         _sweeper = new TemporaryChannelSweeper(botDeletions, Pause, TimeProvider.System);
+        _cleaningSweeper = new TemporaryChannelSweeper(botDeletions, CleaningPause, TimeProvider.System);
 
         Task.Run(RunLoop).SafeFireAndForget(ServiceName);
     }
@@ -287,18 +299,21 @@ public sealed class TemporaryChannelService
         var budget = new Budget { SlowDeletes = MaxSlowDeletesPerRun, Posts = MaxPostsPerRun };
         foreach (var row in await _database.TemporaryChannelQuery.GetAll())
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken);
             var channelId = ulong.Parse(row.ChannelID);
-            lock (_currentLock) _current = (channelId, cts);
+            if (TryBeginHourlyRun(channelId) is not { } run)
+                continue; // An administrator's clean-up is working on it.
             try
             {
                 // Read again now that a change cancels this: earlier channels can take a while.
                 if (await _database.TemporaryChannelQuery.Get(row.ChannelID) is { } current)
-                    await CleanAsync(guild, channelId, current, budget, cts.Token);
+                {
+                    await CleanAsync(guild, channelId, current, budget, _sweeper,
+                        () => _forums.GetOrAdd(channelId, _ => new ForumExpiry(_botDeletions, Pause, TimeProvider.System)), run.Token);
+                }
             }
-            catch (OperationCanceledException) when (cts.IsCancellationRequested && !_shutdownToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (run.Token.IsCancellationRequested && !_shutdownToken.IsCancellationRequested)
             {
-                // The command changed or removed it. The next run uses what is stored then.
+                // The command changed or removed it, or started a clean-up. The next run uses what is stored then.
             }
             catch (Exception e) when (!_shutdownToken.IsCancellationRequested)
             {
@@ -306,7 +321,7 @@ public sealed class TemporaryChannelService
             }
             finally
             {
-                lock (_currentLock) _current = null;
+                EndRun(channelId, run);
             }
         }
     }
@@ -318,7 +333,15 @@ public sealed class TemporaryChannelService
         public int Posts { get; set; }
     }
 
-    private async Task CleanAsync(SocketGuild guild, ulong channelId, TemporaryChannel row, Budget budget, CancellationToken cancel)
+    /// <param name="Progressed">Something was deleted, or a post was found to be still active.</param>
+    internal sealed record CleanResult(int Deleted, bool Progressed, bool MoreWaiting, string? Error)
+    {
+        public static readonly CleanResult Finished = new(0, false, false, null);
+        public static CleanResult Failed(string error) => new(0, false, true, error);
+    }
+
+    private async Task<CleanResult> CleanAsync(SocketGuild guild, ulong channelId, TemporaryChannel row, Budget budget,
+        TemporaryChannelSweeper sweeper, Func<ForumExpiry> expiry, CancellationToken cancel)
     {
         if (guild.GetChannel(channelId) is not { } channel)
         {
@@ -326,37 +349,39 @@ public sealed class TemporaryChannelService
             if (await _client.Rest.GetChannelAsync(channelId, new RequestOptions { CancelToken = cancel }) == null)
             {
                 await _database.TemporaryChannelQuery.Remove(row.ChannelID);
-                _forums.Remove(channelId);
+                _forums.TryRemove(channelId, out _);
                 await LogAsync($"Channel {channelId} no longer exists, so it isn't temporary any more.", ExtendedLogSeverity.Info);
             }
-            return;
+            return CleanResult.Finished;
         }
 
         if (MissingPermissions(channel) is { Count: > 0 } missing)
         {
-            await LogAsync($"Nothing deleted in {channel.Name}: missing {string.Join(", ", missing)}.", ExtendedLogSeverity.Warning);
-            return;
+            var permissions = string.Join(", ", missing);
+            await LogAsync($"Nothing deleted in {channel.Name}: missing {permissions}.", ExtendedLogSeverity.Warning);
+            return CleanResult.Failed($"missing {permissions}");
         }
 
         var retention = TimeSpan.FromHours(row.RetentionHours);
         switch (channel)
         {
             case SocketForumChannel forum:
-                if (!_forums.TryGetValue(channelId, out var expiry))
-                    _forums[channelId] = expiry = new ForumExpiry(_botDeletions, Pause, TimeProvider.System);
-                var posts = await expiry.RunAsync(new DiscordForum(forum), retention, budget.Posts, cancel);
+                var posts = await expiry().RunAsync(new DiscordForum(forum), retention, budget.Posts, cancel);
                 budget.Posts -= posts.Checked;
                 await LogResultAsync(channel.Name, row.RetentionHours, "posts without activity for", posts.Deleted, posts.Failed, posts.MoreWaiting, posts.Error);
-                break;
+                return new CleanResult(posts.Deleted, posts.Checked > posts.Failed, posts.MoreWaiting, posts.Error);
 
             case SocketTextChannel text:
                 ulong.TryParse(row.NoticeID, out var noticeId);
-                var messages = await _sweeper.RunAsync(new DiscordSweepChannel(_client, channelId, channel.Name), retention, noticeId, budget.SlowDeletes, cancel);
+                var messages = await sweeper.RunAsync(new DiscordSweepChannel(_client, channelId, channel.Name), retention, noticeId, budget.SlowDeletes, cancel);
                 budget.SlowDeletes -= messages.SlowDeletes;
                 await LogResultAsync(channel.Name, row.RetentionHours, "messages older than", messages.Deleted, messages.Failed, messages.MoreWaiting, messages.Error);
                 if (messages.NoticeMissing)
                     await RestoreNoticeAsync(text, row);
-                break;
+                return new CleanResult(messages.Deleted, messages.Deleted > 0, messages.MoreWaiting, messages.Error);
+
+            default:
+                return CleanResult.Finished;
         }
     }
 
@@ -385,13 +410,172 @@ public sealed class TemporaryChannelService
     private Task LogAsync(string line, ExtendedLogSeverity severity) =>
         _logging.Log(LogBehaviour.Console | LogBehaviour.File, $"[{ServiceName}] {line}", severity);
 
-    /// <summary>Stops the run when it is working on this channel right now.</summary>
+    #endregion
+
+    #region Clean-up by an administrator
+
+    /// <summary>
+    /// Cleans a temporary channel in the background until nothing old is left, without the limits per run. Channels are
+    /// cleaned side by side, because Discord's limit on deleting old messages counts per channel. A restart ends it.
+    /// False when the channel is being cleaned already.
+    /// </summary>
+    public bool StartCleaning(SocketGuildChannel channel)
+    {
+        ChannelRun? hourly;
+        var run = new ChannelRun(byAdministrator: true, _shutdownToken);
+        lock (_runsLock)
+        {
+            if (_runs.TryGetValue(channel.Id, out hourly) && hourly.ByAdministrator)
+            {
+                run.Dispose();
+                return false;
+            }
+            hourly?.Cancel();
+            _runs[channel.Id] = run;
+        }
+        Task.Run(() => CleanFullyAsync(channel.Id, channel.Name, run, hourly)).SafeFireAndForget(ServiceName);
+        return true;
+    }
+
+    /// <summary>Stops the clean-up in a channel, or all of them. The channels stay temporary. Returns how many there were.</summary>
+    public int StopCleaning(ulong? channelId)
+    {
+        lock (_runsLock)
+        {
+            var runs = _runs.Where(r => r.Value.ByAdministrator && (channelId == null || r.Key == channelId)).Select(r => r.Value).ToList();
+            runs.ForEach(r => r.Cancel());
+            return runs.Count;
+        }
+    }
+
+    /// <summary>How much the clean-up in this channel has deleted, or null when there is none.</summary>
+    public int? CleaningProgress(ulong channelId)
+    {
+        lock (_runsLock)
+            return _runs.TryGetValue(channelId, out var run) && run.ByAdministrator ? run.Deleted : null;
+    }
+
+    private async Task CleanFullyAsync(ulong channelId, string name, ChannelRun run, ChannelRun? hourly)
+    {
+        try
+        {
+            if (hourly != null)
+                await hourly.Ended;
+
+            // One for all rounds: it remembers which posts are still active.
+            var expiry = new ForumExpiry(_botDeletions, CleaningPause, TimeProvider.System);
+            var error = await RepeatAsync(() => CleaningRoundAsync(channelId, expiry, run.Token), run.AddDeleted, CleaningRetryPause, run.Token);
+            await _logging.LogAction(error == null
+                    ? $"[{ServiceName}] Finished cleaning {name}: {run.Deleted:N0} deleted."
+                    : $"[{ServiceName}] Gave up cleaning {name} after {run.Deleted:N0} deleted: {error}. The hourly run continues.",
+                error == null ? ExtendedLogSeverity.Positive : ExtendedLogSeverity.Warning);
+        }
+        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        {
+            if (!_shutdownToken.IsCancellationRequested)
+                await _logging.LogAction($"[{ServiceName}] Stopped cleaning {name}: at least {run.Deleted:N0} deleted.");
+        }
+        finally
+        {
+            EndRun(channelId, run);
+        }
+    }
+
+    private async Task<CleanResult> CleaningRoundAsync(ulong channelId, ForumExpiry expiry, CancellationToken cancel)
+    {
+        if (_client.GetGuild(_settings.GuildId) is not { IsConnected: true } guild)
+            return CleanResult.Failed("not connected to Discord");
+        if (await _database.TemporaryChannelQuery.Get(channelId.ToString()) is not { } row)
+            return CleanResult.Finished;
+        var budget = new Budget { SlowDeletes = MaxPerCleaningRound, Posts = MaxPerCleaningRound };
+        return await CleanAsync(guild, channelId, row, budget, _cleaningSweeper, () => expiry, cancel);
+    }
+
+    /// <summary>
+    /// Repeats rounds until nothing is waiting. Errors are tried again after a pause: a long clean-up must survive a short
+    /// outage. Returns why it gave up, after <see cref="MaxStuckRounds"/> rounds in a row without progress, or null when finished.
+    /// </summary>
+    internal static async Task<string?> RepeatAsync(Func<Task<CleanResult>> round, Action<int> deleted, TimeSpan retryPause, CancellationToken cancel)
+    {
+        var stuck = 0;
+        while (true)
+        {
+            cancel.ThrowIfCancellationRequested();
+            CleanResult result;
+            try
+            {
+                result = await round();
+            }
+            catch (Exception e) when (!cancel.IsCancellationRequested)
+            {
+                result = CleanResult.Failed(e.GetType().Name);
+            }
+
+            deleted(result.Deleted);
+            if (result is { MoreWaiting: false, Error: null })
+                return null;
+            stuck = result.Progressed ? 0 : stuck + 1;
+            if (stuck >= MaxStuckRounds)
+                return result.Error ?? "what is left can't be deleted";
+            if (result.Error != null || !result.Progressed)
+                await Task.Delay(retryPause, cancel);
+        }
+    }
+
+    #endregion
+
+    #region One run per channel
+
+    private sealed class ChannelRun(bool byAdministrator, CancellationToken shutdown) : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _deleted;
+
+        public bool ByAdministrator => byAdministrator;
+        public CancellationToken Token => _cts.Token;
+        public Task Ended => _ended.Task;
+        public int Deleted => Volatile.Read(ref _deleted);
+
+        public void AddDeleted(int count) => Interlocked.Add(ref _deleted, count);
+        public void Cancel() => _cts.Cancel();
+
+        public void Dispose()
+        {
+            _cts.Dispose();
+            _ended.TrySetResult();
+        }
+    }
+
+    /// <summary>Null when something is working on the channel already.</summary>
+    private ChannelRun? TryBeginHourlyRun(ulong channelId)
+    {
+        lock (_runsLock)
+        {
+            if (_runs.ContainsKey(channelId))
+                return null;
+            return _runs[channelId] = new ChannelRun(byAdministrator: false, _shutdownToken);
+        }
+    }
+
+    private void EndRun(ulong channelId, ChannelRun run)
+    {
+        lock (_runsLock)
+        {
+            // Not when a clean-up took the place of the hourly run.
+            if (_runs.TryGetValue(channelId, out var current) && current == run)
+                _runs.Remove(channelId);
+            run.Dispose();
+        }
+    }
+
+    /// <summary>Stops whatever is working on this channel right now.</summary>
     private void CancelRunIn(ulong channelId)
     {
-        lock (_currentLock)
+        lock (_runsLock)
         {
-            if (_current is { } current && current.ChannelId == channelId)
-                current.Cts.Cancel();
+            if (_runs.TryGetValue(channelId, out var run))
+                run.Cancel();
         }
     }
 
@@ -406,7 +590,7 @@ public sealed class TemporaryChannelService
 
         // Shorter than BotDeletionRegistry.Lifetime.
         private static RequestOptions Options(CancellationToken cancel) =>
-            new() { Timeout = (int)TimeSpan.FromMinutes(2).TotalMilliseconds, CancelToken = cancel };
+            new() { Timeout = (int)TimeSpan.FromMinutes(4).TotalMilliseconds, CancelToken = cancel };
 
         public async Task<IReadOnlyCollection<ForumPost>> ReadActiveAsync(CancellationToken cancel) =>
             (await forum.GetActiveThreadsAsync(Options(cancel))).Select(ToPost).ToList();
