@@ -55,6 +55,52 @@ public class TemporaryChannelServiceTests(CasinoDatabaseFixture db) : IClassFixt
             TemporaryChannelService.ResultLine("Voice 1", 24, "messages older than", 12, 0, true, null));
     }
 
+    private static readonly TemporaryChannelService.CleanResult More = new(100, true, true, null);
+    private static readonly TemporaryChannelService.CleanResult Stuck = new(0, false, true, null);
+
+    private static async Task<(int Rounds, int Deleted, string? Error)> Repeat(Func<int, TemporaryChannelService.CleanResult> round)
+    {
+        int rounds = 0, deleted = 0;
+        var error = await TemporaryChannelService.RepeatAsync(() => Task.FromResult(round(++rounds)), n => deleted += n, TimeSpan.Zero, default);
+        return (rounds, deleted, error);
+    }
+
+    [Fact]
+    public async Task Cleaning_RepeatsUntilNothingIsWaiting() =>
+        Assert.Equal((21, 2007, null), await Repeat(n => n <= 20 ? More : new(7, true, false, null)));
+
+    [Fact]
+    public async Task Cleaning_SurvivesAnOutage() =>
+        Assert.Equal((10, 600, null), await Repeat(n => n switch
+        {
+            3 => throw new HttpRequestException(),
+            4 or 5 => TemporaryChannelService.CleanResult.Failed("not connected to Discord"),
+            10 => TemporaryChannelService.CleanResult.Finished,
+            _ => More,
+        }));
+
+    [Fact]
+    public async Task Cleaning_GivesUpWithoutProgress()
+    {
+        var (rounds, deleted, error) = await Repeat(n => n == 1 ? More : Stuck);
+        Assert.Equal((1 + TemporaryChannelService.MaxStuckRounds, 100), (rounds, deleted));
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public async Task Cleaning_StopsWhenCancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        var rounds = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TemporaryChannelService.RepeatAsync(() =>
+        {
+            if (++rounds == 3)
+                cts.Cancel();
+            return Task.FromResult(More);
+        }, _ => { }, TimeSpan.Zero, cts.Token));
+        Assert.Equal(3, rounds);
+    }
+
     [Fact]
     public async Task Repository_KeepsOneRowPerChannel()
     {

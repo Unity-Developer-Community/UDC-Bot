@@ -340,6 +340,11 @@ public class ImageSpamGuardService
             {
                 failures.Add($"<#{hit.ChannelId}>: {(int)e.HttpCode}");
             }
+            catch (TimeoutException)
+            {
+                // Also Discord.Net's rate limit error, likely while a temporary channel's old messages are being deleted.
+                failures.Add($"<#{hit.ChannelId}>: timed out or rate limited");
+            }
         }
         return (deleted, failures);
     }

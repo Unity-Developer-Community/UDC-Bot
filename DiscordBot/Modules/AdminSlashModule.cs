@@ -1423,7 +1423,8 @@ public class AdminSlashModule : InteractionModuleBase
 
             var duration = TemporaryChannelService.DurationText(retention);
             await LoggingService.LogAction($"[{nameof(TemporaryChannelService)}] {Context.User.GetUserLoggingString()} made <#{channel.Id}> temporary ({duration}).");
-            await ReplaceAsync($"✅ <#{channel.Id}> is temporary now ({duration}). It is cleaned every hour." +
+            await ReplaceAsync($"✅ <#{channel.Id}> is temporary now ({duration}). It is cleaned every hour. " +
+                               "To delete a long history without waiting for many hourly runs, use `/admin temporary clean`." +
                                (TemporaryChannelService.IsForum(channel)
                                    ? $"\nAdd this to the forum's Post Guidelines, so members know:\n> {TemporaryChannelService.GuidelinesText(retention)}"
                                    : ""));
@@ -1456,6 +1457,63 @@ public class AdminSlashModule : InteractionModuleBase
                                 (TemporaryChannelService.IsForum(channel) ? " Remember to change the forum's Post Guidelines." : ""), ephemeral: true);
         }
 
+        [SlashCommand("clean", "Clean temporary channels now, without the hourly limit, until nothing old is left")]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task Clean(
+            [Summary("channel", "The temporary channel (default: all of them, side by side)")]
+            [ChannelTypes(ChannelType.Voice, ChannelType.Stage, ChannelType.Text, ChannelType.Forum)] SocketGuildChannel? channel = null)
+        {
+            await DeferAsync(ephemeral: true);
+            var rows = (await TemporaryChannels.GetAllAsync()).Where(row => channel == null || row.ChannelID == channel.Id.ToString()).ToList();
+            if (rows.Count == 0)
+            {
+                await FollowupAsync((channel == null ? "No channel is temporary." : $"<#{channel.Id}> isn't temporary.") + " Use `/admin temporary set` first.", ephemeral: true);
+                return;
+            }
+
+            var started = new List<string>();
+            var lines = new List<string>();
+            foreach (var row in rows)
+            {
+                if (Context.Guild.GetChannel(ulong.Parse(row.ChannelID)) is not { } target)
+                    lines.Add($"- <#{row.ChannelID}>: ❌ not found");
+                else if (TemporaryChannelService.MissingPermissions(target) is { Count: > 0 } missing)
+                    lines.Add($"- <#{row.ChannelID}>: ❌ missing {string.Join(", ", missing)}");
+                else if (!TemporaryChannels.StartCleaning(target))
+                    lines.Add($"- <#{row.ChannelID}>: already being cleaned");
+                else
+                {
+                    lines.Add($"- <#{row.ChannelID}>: 🧹 started");
+                    started.Add($"<#{row.ChannelID}>");
+                }
+            }
+
+            if (started.Count > 0)
+                await LoggingService.LogAction($"[{nameof(TemporaryChannelService)}] {Context.User.GetUserLoggingString()} started cleaning {string.Join(", ", started)}.".Truncate(DiscordConfig.MaxMessageSize - 100));
+            await FollowupAsync(embed: new EmbedBuilder()
+                .WithTitle("Cleaning temporary channels")
+                .WithColor(Color.Blue)
+                .WithDescription(string.Join("\n", lines).Truncate(EmbedBuilder.MaxDescriptionLength - 500) +
+                                 "\n\nDiscord deletes messages older than two weeks slowly: expect roughly 900 per hour in each channel. " +
+                                 "`/admin temporary list` shows the progress, `/admin temporary stop` ends it, and the log says when it is done. " +
+                                 "If the bot restarts, start it again.")
+                .Build(), ephemeral: true);
+        }
+
+        [SlashCommand("stop", "Stop a clean-up started with clean. The channels stay temporary")]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task Stop(
+            [Summary("channel", "The channel being cleaned (default: all of them)")]
+            [ChannelTypes(ChannelType.Voice, ChannelType.Stage, ChannelType.Text, ChannelType.Forum)] SocketGuildChannel? channel = null)
+        {
+            var stopped = TemporaryChannels.StopCleaning(channel?.Id);
+            if (stopped > 0)
+                await LoggingService.LogAction($"[{nameof(TemporaryChannelService)}] {Context.User.GetUserLoggingString()} stopped {stopped} clean-up(s).");
+            await RespondAsync(stopped > 0
+                ? $"✅ Stopped {(channel != null ? $"cleaning <#{channel.Id}>" : $"{stopped} clean-up(s)")}. The hourly run continues."
+                : "Nothing is being cleaned there.", ephemeral: true);
+        }
+
         [SlashCommand("list", "Show which channels are temporary")]
         [RequireUserPermission(GuildPermission.Administrator)]
         public async Task List()
@@ -1465,7 +1523,9 @@ public class AdminSlashModule : InteractionModuleBase
             {
                 var channel = Context.Guild.GetChannel(ulong.Parse(row.ChannelID));
                 var missing = channel != null ? TemporaryChannelService.MissingPermissions(channel) : [];
+                var cleaning = TemporaryChannels.CleaningProgress(ulong.Parse(row.ChannelID));
                 return $"- <#{row.ChannelID}>: {TemporaryChannelService.DurationText(row.RetentionHours)}" +
+                       (cleaning is { } deleted ? $". 🧹 Being cleaned, {deleted:N0} deleted so far" : "") +
                        (missing.Count > 0 ? $". ⚠️ Not working, missing {string.Join(", ", missing)}" : "");
             }).ToList();
             await FollowupAsync(embed: new EmbedBuilder()
