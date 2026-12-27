@@ -195,6 +195,8 @@ The UDC servers update through CI and [Argo CD](https://argo-cd.readthedocs.io/)
 - **Dev:** the **Deploy to Dev** workflow (run manually with a PR number or a ref) builds the bot and the web casino from the same commit, as `udc-bot-dev:<short-sha>` and `udc-casino-dev:<short-sha>`, and commits both tags to `k8s/dev/bot.yaml` and `k8s/dev/casino.yaml` on `master`. Both deploys wait for both builds, so a failed build commits neither tag. A `/build` comment on a PR only builds and pushes both images; to run them with the PR's manifest changes, set the two tags in `k8s/dev/bot.yaml` and `k8s/dev/casino.yaml` on the PR branch and point the `udc-bot-dev` Argo CD app at that branch (the comments posted on the PR give these steps).
 - **Workflow changes:** a push to `master` that changes any file under `.github/` runs **Deploy Prod**, because its filter does not ignore `.github/**`; the run redeploys the production bot from `master` and changes nothing in production.
 
+The cluster refuses anything new it does not expect from this repository. Before adding a kind of resource, a 1Password item or a web address to `k8s/`, ask the server's owner to allow it in the `Corniland-K8sCluster` repository; otherwise the Argo CD sync fails. Every container must also drop the `NET_RAW` capability (`drop: [ALL]` covers it).
+
 Without Argo CD, build and push an image yourself, set its tag in `bot.yaml`, and re-apply:
 
 ```bash

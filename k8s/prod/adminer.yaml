@@ -47,6 +47,9 @@ spec:
             periodSeconds: 10
           securityContext:
             allowPrivilegeEscalation: false
+            # Raw packets would let a pod pass for another one on the cluster's network.
+            capabilities:
+              drop: [NET_RAW]
 ---
 apiVersion: v1
 kind: Service
