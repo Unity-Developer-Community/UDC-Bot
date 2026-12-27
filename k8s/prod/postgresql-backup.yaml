@@ -143,6 +143,7 @@ spec:
           for: 30m
           labels:
             severity: critical
+            namespace: udc-bot-prod
           annotations:
             summary: "PostgreSQL backup failed in udc-bot-prod"
             description: "The latest scheduled run of CronJob postgresql-backup has not succeeded for 30 minutes. Check the Job logs."
@@ -151,6 +152,7 @@ spec:
             time() - kube_cronjob_status_last_successful_time{namespace="udc-bot-prod", cronjob="postgresql-backup"} > 36 * 3600
           labels:
             severity: critical
+            namespace: udc-bot-prod
           annotations:
             summary: "No PostgreSQL backup in udc-bot-prod for 36 hours"
             description: "CronJob postgresql-backup has not completed successfully for over 36 hours (suspended, unscheduled or failing)."
@@ -160,6 +162,7 @@ spec:
           for: 36h
           labels:
             severity: critical
+            namespace: udc-bot-prod
           annotations:
             summary: "No PostgreSQL backup has ever succeeded in udc-bot-prod"
             description: "CronJob postgresql-backup has no recorded success for 36 hours (never scheduled, suspended, or deleted)."

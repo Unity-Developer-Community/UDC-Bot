@@ -5,3 +5,5 @@ metadata:
   labels:
     app.kubernetes.io/part-of: udc-bot
     environment: prod
+    # Refuses privileged pods and pods that use the node's files or network.
+    pod-security.kubernetes.io/enforce: baseline
