@@ -16,9 +16,10 @@ internal sealed class DiscordSweepChannel(DiscordSocketClient client, ulong chan
 
     public string Name => name;
 
-    // Long enough to wait for Discord's rate limit on old messages, shorter than BotDeletionRegistry.Lifetime.
+    // Long enough to wait for Discord's rate limit on old messages (30 per 2 minutes and channel; Discord.Net gives up at once
+    // when the wait is longer than this), shorter than BotDeletionRegistry.Lifetime.
     private static RequestOptions Options(CancellationToken cancel) =>
-        new() { Timeout = (int)TimeSpan.FromMinutes(2).TotalMilliseconds, CancelToken = cancel };
+        new() { Timeout = (int)TimeSpan.FromMinutes(4).TotalMilliseconds, CancelToken = cancel };
 
     private IRestMessageChannel? _channel;
 
