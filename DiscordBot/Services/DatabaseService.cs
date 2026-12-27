@@ -65,6 +65,9 @@ public class DatabaseService : ICasinoDatabase
     /// <summary>A member's data over all tables. Throws when the connection string is invalid: erasing must not look like it worked.</summary>
     public IMemberDataRepo MemberDataQuery => new NpgsqlConnection(ConnectionString).As<IMemberDataRepo>();
 
+    /// <summary>The channels that delete their own old messages or posts. Throws when the connection string is invalid.</summary>
+    public ITemporaryChannelRepo TemporaryChannelQuery => new NpgsqlConnection(ConnectionString).As<ITemporaryChannelRepo>();
+
     public DatabaseService(ILoggingService logging, BotSettings settings, StartupReport? startupReport = null)
     {
         PostgreSQLInsightDbProvider.RegisterProvider();
@@ -210,6 +213,17 @@ public class DatabaseService : ICasinoDatabase
             {
                 await _logging.LogAction(
                     $"[{ServiceName}] Couldn't create the slots jackpot table.\n{e}",
+                    ExtendedLogSeverity.Critical);
+            }
+
+            try
+            {
+                c.ExecuteSql(TemporaryChannelProps.EnsureStatement);
+            }
+            catch (Exception e)
+            {
+                await _logging.LogAction(
+                    $"[{ServiceName}] Couldn't create the table for temporary channels.\n{e}",
                     ExtendedLogSeverity.Critical);
             }
 

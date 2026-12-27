@@ -1337,4 +1337,158 @@ public class AdminSlashModule : InteractionModuleBase
             await FollowupAsync("Restarted.\n" + IntroductionWatcherService.DescribeStatus(status), ephemeral: true, allowedMentions: AllowedMentions.None);
         }
     }
+
+    [Group("temporary", "Channels that delete their own old messages or forum posts")]
+    public class TemporaryChannelAdminCommands : InteractionModuleBase<SocketInteractionContext>
+    {
+        private const string ConfirmId = "admin_temporary_confirm";
+        private const string CancelId = "admin_temporary_cancel";
+
+        public TemporaryChannelService TemporaryChannels { get; set; } = null!;
+        public ILoggingService LoggingService { get; set; } = null!;
+
+        [SlashCommand("set", "Delete a channel's messages once they are old, or a forum's posts once they are inactive")]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task Set(
+            [Summary("channel", "A voice, stage, text or forum channel")]
+            [ChannelTypes(ChannelType.Voice, ChannelType.Stage, ChannelType.Text, ChannelType.Forum)] SocketGuildChannel channel,
+            [Summary("hours", "How long to keep them, in hours (default: 24 hours, forums 28 days)")] int? hours = null,
+            [Summary("days", "How long to keep them, in days")] int? days = null)
+        {
+            var forum = TemporaryChannelService.IsForum(channel);
+            var (retention, error) = TemporaryChannelService.ParseRetention(hours, days, forum);
+            if ((error ?? TemporaryChannels.Refusal(channel)) is { } problem)
+            {
+                await RespondAsync($"❌ {problem}", ephemeral: true);
+                return;
+            }
+
+            await DeferAsync(ephemeral: true);
+            var count = await TemporaryChannels.CountExpiredAsync(channel, retention);
+            var buttons = new ComponentBuilder()
+                .WithButton("Make it temporary", $"{ConfirmId}:{Context.User.Id}:{channel.Id}:{retention}", ButtonStyle.Danger)
+                .WithButton("Cancel", $"{CancelId}:{Context.User.Id}", ButtonStyle.Secondary)
+                .Build();
+            await FollowupAsync(embed: Preview(channel.Id, forum, retention, count), components: buttons, ephemeral: true);
+        }
+
+        internal static Embed Preview(ulong channelId, bool forum, int retentionHours, int count)
+        {
+            var duration = TemporaryChannelService.DurationText(retentionHours);
+            var number = count >= TemporaryChannelService.MaxCounted ? $"{TemporaryChannelService.MaxCounted:N0} or more" : $"{count:N0}";
+            return new EmbedBuilder()
+                .WithTitle("Make this channel temporary?")
+                .WithColor(Color.Red)
+                .WithDescription(forum
+                    ? $"Posts in <#{channelId}> are deleted after **{duration}** without a new message. Pinned posts stay.\n\n" +
+                      $"At least **{number}** existing posts would go, over the next hours. **It can't be undone.**"
+                    : $"Messages in <#{channelId}> are deleted once they are older than **{duration}**, whoever wrote them. Pinned messages stay.\n\n" +
+                      $"**{number}** existing messages would go, starting within an hour. **It can't be undone.** The bot posts a notice in the channel.")
+                .Build();
+        }
+
+        [ComponentInteraction($"{ConfirmId}:*:*:*", true)]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task ConfirmSet(string userId, string channelId, string retentionHours)
+        {
+            if (!await CheckOwnerAsync(userId))
+                return;
+            await DeferAsync(ephemeral: true);
+            // The buttons go first: a second click must not post a second notice.
+            await ReplaceAsync("Setting it up…");
+
+            var channel = ulong.TryParse(channelId, out var id) ? Context.Guild.GetChannel(id) : null;
+            if (channel == null || !int.TryParse(retentionHours, out var retention))
+            {
+                await ReplaceAsync("❌ That channel no longer exists.");
+                return;
+            }
+            // Again: the preview can be old.
+            if (TemporaryChannels.Refusal(channel) is { } problem)
+            {
+                await ReplaceAsync($"❌ {problem}");
+                return;
+            }
+
+            try
+            {
+                await TemporaryChannels.MarkAsync(channel, retention);
+            }
+            catch (Exception e)
+            {
+                await ReplaceAsync("❌ I couldn't set that up. Nothing was changed.");
+                await LoggingService.LogAction($"[{nameof(TemporaryChannelService)}] Couldn't make <#{channel.Id}> temporary: {Services.Logging.LoggingService.Describe(e)}", ExtendedLogSeverity.Error);
+                return;
+            }
+
+            var duration = TemporaryChannelService.DurationText(retention);
+            await LoggingService.LogAction($"[{nameof(TemporaryChannelService)}] {Context.User.GetUserLoggingString()} made <#{channel.Id}> temporary ({duration}).");
+            await ReplaceAsync($"✅ <#{channel.Id}> is temporary now ({duration}). It is cleaned every hour." +
+                               (TemporaryChannelService.IsForum(channel)
+                                   ? $"\nAdd this to the forum's Post Guidelines, so members know:\n> {TemporaryChannelService.GuidelinesText(retention)}"
+                                   : ""));
+        }
+
+        [ComponentInteraction($"{CancelId}:*", true)]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task CancelSet(string userId)
+        {
+            if (!await CheckOwnerAsync(userId))
+                return;
+            await DeferAsync(ephemeral: true);
+            await ReplaceAsync("Nothing was changed.");
+        }
+
+        [SlashCommand("off", "Stop deleting a channel's old messages or posts")]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task Off(
+            [Summary("channel", "The temporary channel")]
+            [ChannelTypes(ChannelType.Voice, ChannelType.Stage, ChannelType.Text, ChannelType.Forum)] SocketGuildChannel channel)
+        {
+            await DeferAsync(ephemeral: true);
+            if (!await TemporaryChannels.UnmarkAsync(channel))
+            {
+                await FollowupAsync($"<#{channel.Id}> isn't temporary.", ephemeral: true);
+                return;
+            }
+            await LoggingService.LogAction($"[{nameof(TemporaryChannelService)}] {Context.User.GetUserLoggingString()} made <#{channel.Id}> permanent again.");
+            await FollowupAsync($"✅ Nothing more is deleted in <#{channel.Id}>." +
+                                (TemporaryChannelService.IsForum(channel) ? " Remember to change the forum's Post Guidelines." : ""), ephemeral: true);
+        }
+
+        [SlashCommand("list", "Show which channels are temporary")]
+        [RequireUserPermission(GuildPermission.Administrator)]
+        public async Task List()
+        {
+            await DeferAsync(ephemeral: true);
+            var lines = (await TemporaryChannels.GetAllAsync()).Select(row =>
+            {
+                var channel = Context.Guild.GetChannel(ulong.Parse(row.ChannelID));
+                var missing = channel != null ? TemporaryChannelService.MissingPermissions(channel) : [];
+                return $"- <#{row.ChannelID}>: {TemporaryChannelService.DurationText(row.RetentionHours)}" +
+                       (missing.Count > 0 ? $". ⚠️ Not working, missing {string.Join(", ", missing)}" : "");
+            }).ToList();
+            await FollowupAsync(embed: new EmbedBuilder()
+                .WithTitle("Temporary channels")
+                .WithColor(Color.Blue)
+                .WithDescription((lines.Count > 0 ? string.Join("\n", lines) : "None. Use `/admin temporary set`.").Truncate(EmbedBuilder.MaxDescriptionLength))
+                .Build(), ephemeral: true);
+        }
+
+        /// <summary>The preview is only shown to its owner; this holds even if a button ends up elsewhere.</summary>
+        private async Task<bool> CheckOwnerAsync(string userId)
+        {
+            if (Context.User.Id.ToString() == userId)
+                return true;
+            await RespondAsync("This button isn't yours.", ephemeral: true);
+            return false;
+        }
+
+        private Task ReplaceAsync(string text) => ModifyOriginalResponseAsync(m =>
+        {
+            m.Content = text;
+            m.Embeds = Array.Empty<Embed>();
+            m.Components = new ComponentBuilder().Build();
+        });
+    }
 }

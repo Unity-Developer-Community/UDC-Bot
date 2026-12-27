@@ -22,7 +22,7 @@ When you use a lookup command, such as search, weather or flights, what you type
 - `/privacy info` shows what is stored, `/privacy export` gives you a copy and `/privacy delete` deletes it.
 - If you leave the server, your data is deleted about 30 days later.
 
-Messages in Discord, including the bot's own posts, aren't removed. Moderation logs and backups expire separately.
+Messages in Discord, including the bot's own posts, aren't removed. Some channels delete old messages or posts by themselves, and say so. Moderation logs and backups expire separately.
 
 Data is stored with our hosting providers and encrypted at rest.
 
