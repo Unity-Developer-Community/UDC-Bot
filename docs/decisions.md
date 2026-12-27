@@ -128,6 +128,6 @@ The table `temporary_channels` holds the channel, its retention period and the b
 
 Why: a list of messages in memory has gaps after a reconnect and would have to be rebuilt at every start anyway. The channels are in the database and not in the settings, because an administrator changes them with a command, without a deploy.
 
-The notice is protected by its ID, not by its pin: Discord documents the Pin Messages permission for text channels, not for voice. Deletions get no audit card, because the audit would fill with messages that went as announced. The cost: what was deleted can't be looked up, so the retention period is also the time the staff have to act on a report.
+The notice is protected by its ID, not by its pin: Discord documents the Pin Messages permission for text channels, not for voice, and Discord.Net refuses to pin there. It says that old messages are deleted, but not after how long, so that nobody can time a message around it. Deletions get no audit card, because the audit would fill with messages that went as announced. The cost: what was deleted can't be looked up, so the retention period is also the time the staff have to act on a report.
 
 Rejected: extending `LogSweeper`, which only deletes the bot's own messages, one at a time, and keeps ID ranges for long log histories; a warning before a forum post expires, which would count as activity.

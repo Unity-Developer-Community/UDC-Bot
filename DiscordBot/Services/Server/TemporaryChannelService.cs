@@ -74,7 +74,7 @@ public sealed class TemporaryChannelService
         var old = await repo.Get(id);
 
         // Before the row: nothing is deleted in a channel that doesn't say so.
-        var notice = channel is SocketTextChannel textChannel ? await PostNoticeAsync(textChannel, retentionHours) : null;
+        var notice = channel is SocketTextChannel textChannel ? await PostNoticeAsync(textChannel) : null;
         try
         {
             await repo.Save(id, retentionHours, notice?.Id.ToString() ?? TemporaryChannelProps.NoNotice);
@@ -206,29 +206,30 @@ public sealed class TemporaryChannelService
     public static string GuidelinesText(int retentionHours) =>
         $"Posts with no new replies for {DurationText(retentionHours)} are deleted automatically. Reply to your post to keep it up.";
 
-    internal static MessageComponent BuildNotice(int retentionHours) =>
+    /// <summary>Doesn't say how long messages are kept, so nobody can time a message around it.</summary>
+    internal static MessageComponent BuildNotice() =>
         new ComponentBuilderV2()
             .WithContainer(new ContainerBuilder()
                 .WithAccentColor(AccentColour)
                 .WithTextDisplay("### 🧹 Messages here are temporary\n" +
-                                 $"Anything older than **{DurationText(retentionHours)}** is deleted automatically. Save what you want to keep."))
+                                 "Older messages in this channel are deleted automatically, so it can look empty. Save what you want to keep."))
             .Build();
 
     #endregion
 
     #region Notice
 
-    private async Task<IUserMessage> PostNoticeAsync(SocketTextChannel channel, int retentionHours)
+    private async Task<IUserMessage> PostNoticeAsync(SocketTextChannel channel)
     {
-        IUserMessage notice = await channel.SendMessageAsync(components: BuildNotice(retentionHours), allowedMentions: AllowedMentions.None,
+        IUserMessage notice = await channel.SendMessageAsync(components: BuildNotice(), allowedMentions: AllowedMentions.None,
             flags: MessageFlags.ComponentsV2);
         try
         {
             await notice.PinAsync();
         }
-        catch (Exception e) when (e is HttpException or TimeoutException)
+        catch (Exception e) when (e is HttpException or TimeoutException or NotSupportedException)
         {
-            // Nice to have: the notice is kept by its ID. Discord may not allow pins in a voice channel's chat.
+            // Nice to have: the notice is kept by its ID. Discord.Net refuses to pin in a voice channel's chat (NotSupportedException).
         }
         return notice;
     }
@@ -250,7 +251,7 @@ public sealed class TemporaryChannelService
 
     private async Task RestoreNoticeAsync(SocketTextChannel channel, TemporaryChannel row)
     {
-        var notice = await PostNoticeAsync(channel, row.RetentionHours);
+        var notice = await PostNoticeAsync(channel);
         // Changed or removed meanwhile: the new row, if any, has its own notice.
         if (await _database.TemporaryChannelQuery.ReplaceNotice(row.ChannelID, row.NoticeID, notice.Id.ToString()) == null)
             await DeleteNoticeAsync(channel, notice.Id.ToString());
