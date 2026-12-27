@@ -32,7 +32,6 @@ Both methods run the same Docker image and use PostgreSQL as the database.
     - [The Web Casino](#the-web-casino)
     - [Advanced: Optional Integrations](#advanced-optional-integrations)
       - [Using 1Password with External Secrets](#using-1password-with-external-secrets)
-      - [Using S3 Backups](#using-s3-backups)
   - [Option B: Docker Compose](#option-b-docker-compose)
     - [What You Get](#what-you-get-1)
     - [Step 1: Configure Settings](#step-1-configure-settings)
@@ -58,7 +57,6 @@ This is the primary deployment method used for both the production and dev serve
 - Bot container with init-container config rendering
 - PostgreSQL 16 with persistent storage (5 Gi)
 - Adminer with TLS ingress (Traefik + Let's Encrypt)
-- Optionally: automated daily PostgreSQL backups to S3
 - Optionally: secrets managed via External Secrets Operator (1Password)
 
 ### Step 1: Set Up the Cluster
@@ -160,8 +158,8 @@ Common options include:
 - Dedicated backup tools like [eeshugerman/postgres-backup-s3](https://github.com/eeshugerman/postgres-backup-s3)
 - Cloud-managed backup (AWS RDS, GCP Cloud SQL, etc.)
 
-The repository includes an S3-based backup manifest — see
-[Using S3 Backups](#using-s3-backups) below if you want to use it.
+The UDC servers' own daily backups are not in this repository: they run from the server's
+configuration (`Corniland-K8sCluster`), so that nothing deployed from here can use the storage key.
 
 **Adminer** (database UI):
 
@@ -291,47 +289,8 @@ This creates the following secrets automatically from 1Password:
 | `bot-api-keys` | Weather, IP Geo, Flight, Airlab API keys |
 | `casino-oauth` | Discord OAuth client ID and secret of the web casino (declared in `k8s/prod/casino.yaml`) |
 | `casino-announcements` | Discord webhook URL of the casino channel, for web big-win announcements (declared in `k8s/prod/casino.yaml`) |
-| `postgresql-backup-credentials` | AWS S3 keys (only needed for S3 backups) |
 
 Secrets are refreshed every hour automatically.
-
-#### Using S3 Backups
-
-The repository includes a backup `CronJob` that dumps PostgreSQL to an S3 bucket daily. An init
-container runs `pg_dump` into a scratch volume and the main container uploads the file with the
-AWS CLI, so a failure in either step fails the Job.
-
-**Prerequisites:**
-
-- An S3 bucket (or S3-compatible storage like MinIO)
-- AWS credentials with write access to the bucket
-
-**Step 1: Create the backup credentials secret**
-
-```bash
-kubectl -n udc-bot-prod create secret generic postgresql-backup-credentials \
-  --from-literal=AWS_ACCESS_KEY_ID='YOUR_AWS_KEY' \
-  --from-literal=AWS_SECRET_ACCESS_KEY='YOUR_AWS_SECRET'
-```
-
-**Step 2: Deploy the backup job**
-
-Review `k8s/prod/postgresql-backup.yaml` and update the S3 bucket name and region if needed, then:
-
-```bash
-kubectl apply -f k8s/prod/postgresql-backup.yaml
-```
-
-The backup runs daily at 00:00 UTC and stores dumps as `udcbot_<timestamp>.dump` under the
-environment prefix of the bucket. Retention is not handled by the job: configure an S3 lifecycle
-rule on the bucket to expire old dumps.
-
-The manifest also contains a `PrometheusRule` that fires `UdcBotBackupFailed` (the latest run did
-not succeed) and `UdcBotBackupStale` (no success for 36 hours). It requires the Prometheus
-Operator CRDs and a rule selector matching the `release: monitoring` label; delete that document
-from the file if you do not run them.
-
-To test a backup immediately: `kubectl -n udc-bot-prod create job --from=cronjob/postgresql-backup backup-test`.
 
 ---
 
@@ -397,7 +356,7 @@ ports:
 ```
 
 1. **Set up database backups** — use `pg_dump` via cron, volume snapshots, or a dedicated
-   backup tool. See [Using S3 Backups](#using-s3-backups) for an example.
+   backup tool.
 
 2. **Pin image versions** — use specific tags instead of `latest`:
 
@@ -422,7 +381,7 @@ adminer:
 | CPU request | 100m | 50m | Unlimited |
 | Memory limit | 512Mi | 512Mi | Unlimited |
 | PostgreSQL storage | 5 Gi PVC | 5 Gi PVC | Docker volume |
-| Backups | Daily CronJob to S3 | Daily CronJob to S3 | Manual |
+| Backups | Daily, by the server | Daily, by the server | Manual |
 | Secrets | Manual or External Secrets | Manual or External Secrets | Hardcoded / `.env` file |
 | Adminer | TLS ingress + IP allowlist | TLS ingress + IP allowlist | `localhost:8080` |
 
