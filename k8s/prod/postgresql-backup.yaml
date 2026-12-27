@@ -38,7 +38,14 @@ spec:
           initContainers:
             - name: dump
               image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
-              command: ["pg_dump", "--format=custom", "--file=/work/udcbot.dump"]
+              # A new pod can be refused by the database's network policy for its first seconds,
+              # so wait up to 2 minutes. pg_dump runs either way, to log the real error.
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  timeout 120 sh -c 'until pg_isready -q; do echo "Waiting for PostgreSQL..."; sleep 2; done'
+                  exec pg_dump --format=custom --file=/work/udcbot.dump
               env:
                 - name: PGHOST
                   value: postgresql
