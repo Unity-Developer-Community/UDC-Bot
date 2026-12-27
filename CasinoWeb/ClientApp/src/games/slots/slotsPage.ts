@@ -18,7 +18,7 @@ export interface SlotsScreenDeps {
   mountStage?: (container: HTMLElement, info: SlotsInfo, onReelClick: (reel: number) => void) => Promise<{ destroy: () => void; stage: SlotsStage }>;
 }
 
-/** Loads Phaser only when the slots are opened, so the lobby stays light. */
+/** Imported here, not at the top, so the login and closed pages (and the tests) never load Phaser; the room has already loaded it when the slots open. */
 async function mountPhaserStage(container: HTMLElement, info: SlotsInfo, onReelClick: (reel: number) => void): Promise<{ destroy: () => void; stage: SlotsStage }> {
   const [{ default: Phaser }, { SlotsScene }] = await Promise.all([import('phaser'), import('@/games/slots/slotsScene')]);
   return new Promise((resolve) => {

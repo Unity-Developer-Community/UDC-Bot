@@ -1,26 +1,65 @@
+/*
+ * The look of the casino: night-purple surfaces, gold frames, cream text and Pixelify Sans, as drawn by the boards of the
+ * project's design canvas (page "Web casino #411"). There is one theme; every interface color comes from the tokens below.
+ */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
+  scrollbar-color: var(--color-border) var(--color-well);
 
-  --color-bg: #ffffff;
-  --color-surface: #f3f5f8;
-  --color-text: #1f2328;
-  --color-muted: #59636e;
-  --color-accent: #0969da;
-  --color-on-accent: #ffffff;
-  --color-border: #d1d9e0;
-  --color-shadow: rgb(0 0 0 / 25%);
-}
+  /*
+   * Surfaces, darkest to lightest. The games' canvases read the tokens marked (canvas) with Phaser's HexStringToColor,
+   * which answers black for anything but a plain #rrggbb: they stay plain hex, and a value that is not opaque lives in
+   * a token of its own, below.
+   */
+  --color-bg: #0d0718; /* (canvas) the page; the reels' window and the tables the games draw on their canvases */
+  --color-well: #120a22; /* a hollow: fields, and the dark edge under the dialog's top bar */
+  --color-surface: #1b1030; /* (canvas) panels and the dialog; the background of the games' canvases */
+  --color-panel: #241640; /* cards, rows and banners standing on a surface */
+  --color-raised: #2a1a4a; /* the dialog's top bar, and a plain button being pressed */
+  --color-control: #3b2569; /* a plain button's face, and the dim frame of cards and rows */
+  --color-control-hover: #4b3380; /* a plain button under the pointer */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0d1117;
-    --color-surface: #161b22;
-    --color-text: #e6edf3;
-    --color-muted: #9198a1;
-    --color-accent: #4493f8;
-    --color-on-accent: #0d1117;
-    --color-border: #30363d;
-  }
+  /* Text. */
+  --color-text: #f4eedb; /* (canvas) */
+  --color-muted: #c9bce0; /* (canvas) secondary text */
+  --color-disabled: #9d93b5; /* text of a disabled control, and placeholders */
+
+  /* Frames of what is not gold. */
+  --color-border: #6a4fa3; /* (canvas) a plain control, and what the games outline on their canvases */
+  --color-key-edge: #8f84a8; /* the frame of a key cap */
+  --color-disabled-face: #2d2a3a; /* a disabled control: greyer than a plain button's face, so the two differ in lightness */
+  --color-disabled-edge: #4a3f63;
+
+  /* Gold: the primary button, the frames that matter, titles and amounts. */
+  --color-accent: #e7b93e; /* (canvas) */
+  --color-accent-light: #ffd966; /* gold text, and a primary button under the pointer */
+  --color-accent-top: #ffe59a; /* the lit top of a gold button */
+  --color-accent-shade: #b8892a; /* the shaded bottom of a gold button, and its face while pressed */
+  --color-accent-edge: #8a6a1c; /* the dark frame of a gold button */
+  --color-on-accent: #1b1030; /* text on gold, and the letter of a key cap */
+
+  /* States. */
+  --color-focus: #8fd3ff; /* the ring around what has the keyboard focus */
+  --color-info: #8fd3ff; /* a pressed toggle's face, and the backdrop of the avatar */
+  --color-info-edge: #2f6f9a;
+  --color-on-info: #0b2235;
+  --color-warn: #ffd27a; /* the connection is being restored; the room is unavailable */
+  --color-warn-face: #3d2a00;
+  --color-warn-edge: #ffb347;
+  --color-error: #ffb8b8;
+  --color-error-face: #3a1520;
+  --color-error-edge: #7a2a3a;
+
+  /* Small pictures. */
+  --color-marquee: #7a1426; /* the jackpot's sign */
+  --color-marquee-text: #ffe9b0;
+  --color-coin: #ffd43b;
+  --color-coin-edge: #b07d00;
+
+  /* Not opaque: the rgb of --color-bg, and black. */
+  --color-dim: rgb(13 7 24 / 74%); /* the layer behind the dialog */
+  --color-hint: rgb(13 7 24 / 85%); /* the fill of the room's hint bar and loading line */
+  --color-shadow: rgb(0 0 0 / 45%); /* the hard shadow under the toast */
 }
 
 * {
@@ -35,126 +74,690 @@ body {
   margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: system-ui, sans-serif;
+  font-family: 'Pixelify Sans Variable', system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.35;
 }
 
-h1, h2, p {
+h1, h2, h3, p {
   margin: 0;
 }
 
-.page {
-  display: grid;
-  gap: 1rem;
-  justify-items: center;
-  max-width: 32rem;
-  margin: 4rem auto;
-  padding: 0 1.5rem;
-  text-align: center;
+h1, h2, h3 {
+  color: var(--color-accent-light);
+  font-weight: 700;
+  letter-spacing: 2px;
+  line-height: 1.2;
+  text-transform: uppercase;
 }
 
-.actions {
-  display: flex;
-  gap: 0.75rem;
+h1 {
+  font-size: 1.5rem;
+  letter-spacing: 3px;
 }
 
-.button {
-  display: inline-block;
-  padding: 0.6rem 1.2rem;
-  border: 1px solid var(--color-accent);
-  border-radius: 0.5rem;
+h2 {
+  font-size: 1.125rem;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+label {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+a:not(.button) {
+  color: var(--color-accent-light);
+  text-underline-offset: 3px;
+}
+
+a:not(.button):hover {
+  color: var(--color-text);
+}
+
+a:not(.button):active {
+  color: var(--color-accent);
+}
+
+::selection {
   background: var(--color-accent);
   color: var(--color-on-accent);
-  font: inherit;
-  font-weight: 600;
+}
+
+/* A framed element sets --focus-offset to clear its frame; the rest sit 2 px off. */
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: var(--focus-offset, 2px);
+}
+
+a:not(.button),
+summary {
+  --focus-offset: 2px;
+}
+
+/*
+ * The pixel frame, defined once: four hard shadows around the box, so its corners are cut as on the boards. A framed
+ * element sets --frame-color, and --frame-size or --frame-extra (more shadows, painted with the frame) when it differs.
+ * The shadows are painted outside the box, so the margin leaves room for them: neighbors never overlap, and a scrolling
+ * parent does not cut them.
+ */
+:where(
+  .avatar,
+  .bet-input,
+  .button,
+  .dialog,
+  .game,
+  .history-row,
+  .key,
+  .message:not(:empty),
+  .page,
+  .paytable,
+  .player,
+  .poker-stage canvas,
+  .pot-line,
+  .room-hints,
+  .room-loading,
+  .room-notice,
+  .rps-hands li,
+  .slots-stage canvas,
+  .standing,
+  .stat-card,
+  .status,
+  .table-row,
+  .toast,
+  .tool,
+  progress
+) {
+  --frame-color: var(--color-border);
+  --frame-size: 3px;
+  --frame-extra: 0 0 0 0 transparent;
+  --focus-offset: calc(var(--frame-size) + 2px);
+
+  margin: 4px;
+  box-shadow:
+    0 calc(var(--frame-size) * -1) 0 0 var(--frame-color),
+    0 var(--frame-size) 0 0 var(--frame-color),
+    calc(var(--frame-size) * -1) 0 0 0 var(--frame-color),
+    var(--frame-size) 0 0 0 var(--frame-color),
+    var(--frame-extra);
+}
+
+/* Buttons: gold is the primary one, `secondary` is plain; a pressed toggle is blue; a disabled one is dim in lightness too. */
+.button {
+  --frame-color: var(--color-accent-edge);
+  --frame-size: 4px;
+  --frame-extra: inset 0 -5px 0 0 var(--color-accent-shade), inset 0 3px 0 0 var(--color-accent-top);
+
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
 }
 
 .button.secondary {
-  background: transparent;
+  --frame-color: var(--color-border);
+  --frame-size: 3px;
+  --frame-extra: 0 0 0 0 transparent;
+
+  background: var(--color-control);
   color: var(--color-text);
-  border-color: var(--color-border);
+  font-weight: 400;
+}
+
+.button.small {
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+.button[aria-pressed='true'] {
+  --frame-color: var(--color-info-edge);
+  --frame-size: 3px;
+  --frame-extra: 0 0 0 0 transparent;
+
+  background: var(--color-info);
+  color: var(--color-on-info);
+  font-weight: 700;
 }
 
 .button:disabled {
-  background: var(--color-surface);
-  color: var(--color-muted);
-  border-color: var(--color-border);
+  --frame-color: var(--color-disabled-edge);
+  --frame-size: 3px;
+  --frame-extra: 0 0 0 0 transparent;
+
+  background: var(--color-disabled-face);
+  color: var(--color-disabled);
+  font-weight: 400;
   cursor: not-allowed;
 }
 
+@media (hover: hover) {
+  .button:hover:not(:disabled) {
+    background: var(--color-accent-light);
+  }
+
+  .button.secondary:hover:not(:disabled) {
+    --frame-color: var(--color-accent);
+
+    background: var(--color-control-hover);
+  }
+
+  .button[aria-pressed='true']:hover:not(:disabled) {
+    --frame-color: var(--color-text);
+
+    background: var(--color-info);
+  }
+}
+
+.button:active:not(:disabled) {
+  --frame-extra: inset 0 -2px 0 0 var(--color-accent-shade);
+
+  background: var(--color-accent);
+  transform: translateY(2px);
+}
+
+.button.secondary:active:not(:disabled) {
+  --frame-extra: 0 0 0 0 transparent;
+
+  background: var(--color-raised);
+}
+
+.button[aria-pressed='true']:active:not(:disabled) {
+  --frame-extra: 0 0 0 0 transparent;
+
+  background: var(--color-info);
+}
+
+@media (pointer: coarse) {
+  .button.small {
+    min-height: 44px;
+  }
+}
+
+/* The big gold buttons: spin, free respin and deal. */
+.button[data-testid='spin'],
+.button[data-testid='respin'],
+.button[data-testid='deal'] {
+  min-width: 150px;
+  min-height: 60px;
+  font-size: 1.5rem;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+/* A pixel cross, for the dialog's `Close` and the error banners: a mask, so it takes the color of its text. */
+.dialog-close::before,
+.message[data-error='true']::before {
+  --icon-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.5' shape-rendering='crispEdges'%3E%3Cpath d='M3 3l10 10M13 3L3 13'/%3E%3C/svg%3E");
+
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--icon-cross) center / contain no-repeat;
+}
+
+.icon {
+  flex: none;
+}
+
+/* Fields. */
+.bet-input {
+  width: 6rem;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--color-well);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 1.125rem;
+  appearance: textfield;
+}
+
+.bet-input[type='number'] {
+  color: var(--color-accent-light);
+  font-size: 1.375rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.bet-input::-webkit-inner-spin-button,
+.bet-input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.bet-input::placeholder {
+  color: var(--color-disabled);
+}
+
+.bet-input:disabled {
+  --frame-color: var(--color-disabled-edge);
+
+  background: var(--color-disabled-face);
+  color: var(--color-disabled);
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .bet-input:hover:not(:disabled) {
+    --frame-color: var(--color-accent);
+  }
+}
+
+.bet-input:active:not(:disabled) {
+  --frame-color: var(--color-accent-light);
+}
+
+select.bet-input {
+  appearance: auto;
+  cursor: pointer;
+}
+
+option {
+  background: var(--color-well);
+  color: var(--color-text);
+}
+
+/* A key of the keyboard, shown only where there is a keyboard to press it on. */
+.key {
+  --frame-color: var(--color-key-edge);
+  --frame-size: 2px;
+
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 22px;
+  margin: 0;
+  padding: 0 4px;
+  background: var(--color-text);
+  color: var(--color-on-accent);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+@media (pointer: fine) {
+  .key {
+    display: inline-flex;
+  }
+}
+
+/* The status pages: login, denied, failed, closed and error. */
+.page {
+  --frame-color: var(--color-accent);
+  --frame-size: 4px;
+
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  width: min(32rem, calc(100% - 2rem));
+  margin: 4rem auto;
+  padding: 2rem 1.5rem;
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+/* The header: the player and the status on the left, the buttons on the right, nothing between them. */
 .header {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 6px 12px;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1.5rem;
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  padding: 10px 12px;
+  background: var(--color-bg);
 }
 
-.toast {
-  position: absolute;
-  top: 100%;
-  right: 1.5rem;
-  z-index: 10;
-  margin-top: 0.5rem;
-  padding: 0.6rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  background: var(--color-surface);
-  box-shadow: 0 0.25rem 1rem var(--color-shadow);
-  font-weight: 600;
-}
-
-.brand {
-  font-weight: 700;
+@media (min-width: 640px) {
+  .header {
+    padding: 12px 20px;
+  }
 }
 
 .player {
+  --frame-color: var(--color-accent);
+
   display: flex;
-  gap: 0.75rem;
+  gap: 10px;
   align-items: center;
+  min-width: 0;
+  max-width: 16rem;
+  margin: 3px;
+  padding: 5px 14px 5px 5px;
+  background: var(--color-surface);
 }
 
 .avatar {
-  border-radius: 50%;
+  --frame-color: var(--color-info-edge);
+  --frame-size: 2px;
+
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  background: var(--color-info);
+  object-fit: cover;
+}
+
+.player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.player-name {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .balance {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
+  overflow: hidden;
+  color: var(--color-accent-light);
+  font-size: 1.1875rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.balance::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin: 0 8px 0 2px;
+  background: var(--color-coin);
+  box-shadow: 0 -2px 0 0 var(--color-coin), 0 2px 0 0 var(--color-coin-edge), -2px 0 0 0 var(--color-coin), 2px 0 0 0 var(--color-coin-edge);
+  vertical-align: -1px;
+}
+
+.balance-unit {
+  margin-left: 2px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 
 .status {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
+  --frame-color: var(--color-control);
+
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin: 3px;
+  padding: 8px 12px;
+  background: var(--color-panel);
   color: var(--color-muted);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
+  line-height: 1.2;
 }
 
-.status[hidden] {
-  display: none;
+.status[data-status='reconnecting'] {
+  --frame-color: var(--color-warn-edge);
+
+  background: var(--color-warn-face);
+  color: var(--color-warn);
 }
 
+.status[data-status='offline'] {
+  --frame-color: var(--color-error-edge);
+
+  background: var(--color-error-face);
+  color: var(--color-error);
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.header-actions .button {
+  margin: 3px;
+  padding: 0 14px;
+}
+
+/* A shade darker than the plain buttons of the dialog, as on the board's HUD. */
+.button.logout {
+  position: relative;
+  background: var(--color-raised);
+}
+
+.button.logout:active:not(:disabled) {
+  background: var(--color-well);
+}
+
+/* Below 640 px the icon stands for the label, which stays the button's name. */
+@media (max-width: 639px) {
+  .header-actions .logout {
+    min-width: 44px;
+    padding: 0;
+  }
+
+  .logout-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+  }
+}
+
+/* Under the header, whatever is behind it: the notice has a face of its own to stay readable. */
+.toast {
+  --frame-color: var(--color-accent);
+  --frame-extra: 0 7px 0 0 var(--color-shadow);
+
+  position: absolute;
+  top: 100%;
+  right: 20px;
+  z-index: 10;
+  max-width: min(28rem, calc(100% - 2.5rem));
+  margin: 10px 0 0;
+  padding: 8px 14px;
+  background: var(--color-surface);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  pointer-events: none; /* it can lie over the dialog's Close */
+}
+
+/* Layers and dialog. */
+.casino {
+  position: relative;
+}
+
+/* The room is the page: it fills the window and nothing scrolls. */
+.casino--room {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* Above the dialog's layer, so the header stays usable while it is open. */
+.casino > .header {
+  position: relative;
+  z-index: 30;
+}
+
+/* Floating over the room: the wall behind the header shows between its chips, and the clicks through the gaps reach the room. */
+@media (min-width: 640px) {
+  .casino--room > .header {
+    position: absolute;
+    inset: 0 0 auto;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .casino--room > .header :is(.player, .status, .header-actions .button) {
+    pointer-events: auto;
+  }
+}
+
+.casino--room > .room {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The room takes the focus back when the dialog closes with no opener to return to; it is not a control, so no ring around it. */
+.casino > .room:focus {
+  outline: none;
+}
+
+.dialog-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: var(--color-dim);
+}
+
+/*
+ * The frame fills the area under the header (`--header-height` is measured by the app), with a margin where there is room.
+ * Its gold frame lies in that margin, so below 640 px or 500 px, where it fills the area, it has none.
+ */
+.dialog {
+  --frame-color: var(--color-accent);
+  --frame-size: 0px;
+
+  position: absolute;
+  inset: var(--header-height, 0px) 0 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  background: var(--color-surface);
+  outline: none;
+}
+
+@media (min-width: 640px) and (min-height: 500px) {
+  .dialog {
+    --frame-size: 4px;
+
+    inset: calc(var(--header-height, 0px) + 8px) 24px 24px;
+  }
+}
+
+.dialog-bar {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 8px 10px 8px 14px;
+  background: var(--color-raised);
+  box-shadow: inset 0 -4px 0 0 var(--color-well);
+}
+
+@media (min-width: 640px) {
+  .dialog-bar {
+    padding: 8px 12px 8px 20px;
+  }
+}
+
+.dialog-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-accent-light);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .dialog-title {
+    font-size: 1.5rem;
+    letter-spacing: 3px;
+  }
+}
+
+/* The bar stays put; the body scrolls. */
+.dialog-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* The bar above shows the same words; the heading stays in the page as the dialog's name. */
+.dialog-body h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+/*
+ * A game in the dialog takes the dialog's height, and its stage gives way so that the controls under it stay in view; what
+ * still does not fit scrolls in the body. The spacer is the bottom padding, which a scrolling box would lose.
+ */
+.dialog-body > .game-screen {
+  height: 100%;
+}
+
+.dialog-body > .game-screen::after {
+  content: '';
+  flex: none;
+  height: 12px;
+}
+
+/* The lobby list. */
 .lobby {
   display: grid;
-  gap: 1.5rem;
-  max-width: 48rem;
-  margin: 2rem auto;
-  padding: 0 1.5rem;
+  gap: 1rem;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 1.5rem;
 }
 
 .games {
   display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -162,101 +765,89 @@ h1, h2, p {
 
 .game,
 .tool {
-  display: grid;
-  gap: 0.75rem;
-  justify-items: start;
-  padding: 1.25rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
+  --frame-color: var(--color-control);
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 14px;
+  background: var(--color-panel);
 }
 
 .game p,
 .tool p {
   color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.game .button,
+.tool .button {
+  margin-top: auto;
 }
 
 .tokens-section {
   display: grid;
-  gap: 1rem;
-}
-
-.tool h3 {
-  margin: 0;
-}
-
-.gift-form {
-  display: grid;
   gap: 0.5rem;
 }
 
+.room-notice {
+  --frame-color: var(--color-warn-edge);
+
+  margin: 3px;
+  padding: 8px 14px;
+  background: var(--color-warn-face);
+  color: var(--color-warn);
+  text-align: center;
+}
+
+/* The token screens. */
+.gift-form {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
 .bet-input.recipient-input {
-  width: 100%;
-  max-width: 20rem;
+  width: min(20rem, calc(100% - 8px));
 }
 
 .members {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.history {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.history-row {
-  display: grid;
-  gap: 0.25rem;
-  padding: 0.75rem 1rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-}
-
-.history-title {
-  font-weight: 600;
-}
-
-.history-detail,
-.history-description {
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-
+.history,
 .stat-cards,
 .standings,
 .stat-lines {
   display: grid;
-  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.history-row,
 .stat-card,
 .standing {
+  --frame-color: var(--color-control);
+
   display: grid;
-  gap: 0.25rem;
-  padding: 0.75rem 1rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
+  gap: 4px;
+  padding: 10px 14px;
+  background: var(--color-panel);
 }
 
-.stat-card h2,
-.board h2 {
-  margin: 0;
-  font-size: 1.125rem;
+.history-title,
+.standing-title {
+  font-weight: 700;
 }
 
+.history-detail,
+.history-description,
 .stat-lines,
 .standing-detail,
 .standings-footer {
@@ -264,73 +855,99 @@ h1, h2, p {
   font-variant-numeric: tabular-nums;
 }
 
+.stat-lines {
+  gap: 2px;
+}
+
 .board {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .board .message:empty {
   display: none;
 }
 
-.standing-title {
-  font-weight: 600;
-}
-
 .standing[data-you='true'] {
-  border-color: var(--color-accent);
+  --frame-color: var(--color-accent);
 }
 
+/* The member's own row when it is not among the top ones: set apart from the ranking above it. */
 .own-row {
-  border-style: dashed;
+  margin-top: 14px;
 }
 
-.button.small {
-  padding: 0.25rem 0.75rem;
-}
-
+/* A game screen: the bar with the way back, the stage, the controls, the rules. */
 .game-screen {
-  display: grid;
-  gap: 1rem;
-  max-width: 34rem;
-  margin: 1.5rem auto;
-  padding: 0 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: 12px 16px 16px;
+}
+
+.game-screen > * {
+  flex: none;
+}
+
+/* A lone button under the content (show more, try again) is no bar across the screen. */
+.game-screen > .button {
+  align-self: center;
 }
 
 .game-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1rem;
+  gap: 0 12px;
   align-items: center;
 }
 
-.game-bar h1 {
-  font-size: 1.5rem;
-}
-
 .pot-line {
-  margin-left: auto;
-  color: var(--color-muted);
+  --frame-color: var(--color-accent);
+
+  margin: 3px 3px 3px auto;
+  padding: 6px 14px;
+  background: var(--color-marquee);
+  color: var(--color-marquee-text);
+  font-size: 0.875rem;
+  letter-spacing: 1px;
 }
 
 .pot {
-  color: var(--color-text);
+  color: var(--color-accent-light);
+  font-size: 1.25rem;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
 
+/*
+ * The canvas box; Phaser fits the picture into it, so it can shrink without distorting it. The gold frame is the canvas's,
+ * so it hugs the picture whatever the box is: the box keeps the margin the frame is painted in.
+ */
 .slots-stage {
-  width: 100%;
+  flex: 0 1 auto;
+  min-height: 12rem;
+  margin: 4px;
   aspect-ratio: 480 / 380;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
-  overflow: hidden;
+}
+
+.poker-stage canvas,
+.slots-stage canvas {
+  --frame-color: var(--color-accent);
+  --frame-size: 4px;
+
+  display: block;
+  margin-block: 0;
 }
 
 .controls {
-  display: grid;
-  gap: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .bet,
@@ -339,108 +956,198 @@ h1, h2, p {
 .spin-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0 4px;
   align-items: center;
 }
 
-.bet-input {
-  width: 6rem;
-  padding: 0.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: inherit;
+.holds {
+  flex: 1 0 100%;
+}
+
+.spin-row {
+  margin-left: auto;
+}
+
+/* On a phone the main buttons take the whole row, as on the board. */
+@media (max-width: 639px) {
+  .spin-row {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .spin-row > .button {
+    flex: 1 1 0;
+  }
 }
 
 .message {
   min-height: 1.5em;
 }
 
-.message[data-error='true'] {
-  font-weight: 600;
+/* An empty message keeps its line, so the controls do not jump when text arrives, but has no banner. */
+.message:not(:empty) {
+  --frame-color: var(--color-control);
+
+  margin: 3px;
+  padding: 8px 14px;
+  background: var(--color-panel);
+  color: var(--color-muted);
 }
 
-.message[data-error='true']::before {
-  content: '⚠ ';
+.message[data-error='true'] {
+  --frame-color: var(--color-error-edge);
+
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--color-error-face);
+  color: var(--color-error);
 }
 
 .paytable {
+  --frame-color: var(--color-control);
+
+  background: var(--color-panel);
   color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.paytable summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  color: var(--color-accent-light);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  list-style: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .paytable summary:hover {
+    background: var(--color-raised);
+  }
+}
+
+.paytable summary:active {
+  background: var(--color-control);
+}
+
+.paytable summary::before {
+  content: '';
+  border: 5px solid transparent;
+  border-right-width: 0;
+  border-left: 8px solid currentColor;
+}
+
+.paytable[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.paytable > :not(summary) {
+  margin: 0 14px 12px;
 }
 
 .paytable ul {
   padding-left: 1.25rem;
 }
 
-.paytable p {
+.paytable p + p,
+.paytable p + ul {
   margin-top: 0.5rem;
 }
 
+.hands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding: 0 4px;
+}
+
+/* The table games: the poker table, the blackjack tables and Rock Paper Scissors. */
 .poker-screen {
   max-width: 44rem;
 }
 
 .poker-stage {
-  width: 100%;
+  width: calc(100% - 8px);
+  max-height: max(14rem, 52dvh);
+  margin: 4px;
   aspect-ratio: 640 / 440;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
-  overflow: hidden;
 }
 
 .poker-table {
   display: grid;
-  gap: 0.75rem;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
+/* `minmax(0, 1fr)` in these three: a long stakes option or the canvas must not widen the column past the dialog. */
 .tables-view {
   display: grid;
-  gap: 0.75rem;
-}
-
-.tables-view h2 {
-  font-size: 1.1rem;
+  gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tables {
   display: grid;
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .table-row {
+  --frame-color: var(--color-control);
+
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+  gap: 0.25rem 1rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem 1rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
+  padding: 8px 14px;
+  background: var(--color-panel);
 }
 
 .table-buttons {
   display: flex;
-  gap: 0.5rem;
 }
 
 .stakes-select {
   width: auto;
-  max-width: 100%;
+  max-width: calc(100% - 8px);
 }
 
 .turn {
-  font-weight: 600;
+  color: var(--color-accent-light);
+  font-weight: 700;
 }
 
-.poker-table progress {
-  width: 100%;
-  accent-color: var(--color-accent);
+/* The turn's countdown. */
+progress {
+  --frame-size: 2px;
+
+  display: block;
+  width: calc(100% - 8px);
+  height: 12px;
+  border: 0;
+  background: var(--color-well);
+  color: var(--color-accent);
+  appearance: none;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--color-well);
+}
+
+progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+
+progress::-moz-progress-bar {
+  background: var(--color-accent);
 }
 
 .poker-seats,
@@ -457,26 +1164,24 @@ h1, h2, p {
 
 .poker-controls {
   display: grid;
-  gap: 0.75rem;
 }
 
 .rps-hands {
   display: grid;
-  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .rps-hands li {
+  --frame-color: var(--color-control);
+
   display: flex;
   gap: 0.75rem;
   align-items: center;
-  padding: 0.75rem 1rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  font-weight: 600;
+  padding: 8px 14px;
+  background: var(--color-panel);
+  font-weight: 700;
 }
 
 .rps-symbol {
@@ -484,4 +1189,64 @@ h1, h2, p {
   font-size: 2rem;
   line-height: 1;
   text-align: center;
+}
+
+/* Room. */
+.room {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The canvas takes this box's size (`stageSize.ts`), so the box must have its size before the game starts. */
+.room-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.room-stage canvas {
+  display: block;
+}
+
+.room-loading {
+  position: absolute;
+  inset: 0;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  height: max-content;
+  margin: auto;
+  padding: 8px 14px;
+  background: var(--color-hint);
+  font-size: 0.9375rem;
+}
+
+/* Only where there is a keyboard and a pointer to use them, and room for the bar: the window is at least 640 px wide. */
+.room-hints {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  display: none;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 14px;
+  background: var(--color-hint);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+@media (pointer: fine) and (min-width: 640px) {
+  .room-hints {
+    display: flex;
+  }
+}
+
+.room-hints-more {
+  color: var(--color-muted);
+}
+
+.room-hints-separator {
+  color: var(--color-border);
 }

@@ -31,7 +31,7 @@ interface Reel {
   strip: SlotSymbol[];
 }
 
-/** The colors come from the page's theme tokens, so the canvas follows the light and dark themes like the rest of the page. */
+/** The colors come from the page's theme tokens, so the canvas has the colors of the rest of the page. */
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }

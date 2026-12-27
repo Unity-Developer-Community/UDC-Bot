@@ -15,6 +15,8 @@ export interface RpsScreen {
 
 export interface RpsScreenDeps {
   api: RpsApi;
+  /** Called with whether the member is at a table, seated or watching, or on the way to one: the screen must then stay open. */
+  onAtTable?: (atTable: boolean) => void;
   onBack: () => void;
   onBalance: (balance: number) => void;
   /** Milliseconds, as `Date.now`; replaceable in tests. */
@@ -237,6 +239,7 @@ export function renderRpsScreen(deps: RpsScreenDeps): RpsScreen {
     tables.element.hidden = phase !== 'list';
     tableSection.hidden = !atTable;
     backButton.hidden = atTable;
+    deps.onAtTable?.(atTable || (phase === 'list' && state.busy));
     leaveButton.hidden = !atTable;
     leaveButton.disabled = state.busy;
     message.textContent = phase === 'closed' ? 'The casino is closed right now. Come back later.' : state.message;

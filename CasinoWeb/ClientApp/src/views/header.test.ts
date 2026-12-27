@@ -151,6 +151,128 @@ describe('renderHeader daily reward', () => {
   });
 });
 
+describe('renderHeader lobby button', () => {
+  it('has a Lobby button that calls onLobby, and hands the button to the caller', () => {
+    const onLobby = vi.fn();
+    const header = renderHeader(me, vi.fn(), { onClaim: vi.fn(), onLobby });
+
+    const lobby = header.element.querySelector<HTMLButtonElement>('[data-testid=lobby]');
+    lobby?.click();
+
+    expect(lobby?.textContent).toBe('Lobby');
+    expect(lobby?.type).toBe('button');
+    expect(header.lobbyButton).toBe(lobby);
+    expect(onLobby).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('has no Lobby button without onLobby, as on the closed page', () => {
+    const header = renderHeader(me, vi.fn(), { onClaim: vi.fn() });
+
+    expect(header.element.querySelector('[data-testid=lobby]')).toBeNull();
+    expect(header.lobbyButton).toBeUndefined();
+  });
+
+  it('puts the Lobby button before the daily button and Log out', () => {
+    const { element } = renderHeader(me, vi.fn(), { onClaim: vi.fn(), onLobby: vi.fn() });
+
+    const order = [...element.querySelectorAll('.header-actions > *')].map(child => child.getAttribute('data-testid') ?? child.textContent);
+
+    expect(order).toEqual(['lobby', 'daily', 'Log out']);
+  });
+});
+
+describe('renderHeader layout', () => {
+  it('puts the player and the status on the left, the buttons on the right and nothing between them', () => {
+    const { element } = renderHeader(me, vi.fn(), { onClaim: vi.fn(), onLobby: vi.fn() });
+
+    expect([...element.children].map(child => child.className)).toEqual(['player', 'status', 'header-actions', 'toast']);
+  });
+
+  it('has no brand: the room\'s sign says it', () => {
+    const { element } = renderHeader(me, vi.fn(), { onClaim: vi.fn(), onLobby: vi.fn() });
+
+    expect(element.querySelector('.brand')).toBeNull();
+    expect(element.textContent).not.toContain('UDC Casino');
+  });
+
+  it('holds the Discord picture, the name and the balance in the player chip', () => {
+    const { element } = renderHeader({ ...me, avatarUrl: 'https://cdn.example/a.png' }, vi.fn());
+
+    const chip = element.querySelector<HTMLElement>('.player')!;
+
+    expect(chip.querySelector<HTMLImageElement>('img.avatar')?.src).toBe('https://cdn.example/a.png');
+    expect(chip.querySelector('.player-name')?.textContent).toBe('Ada');
+    expect(chip.querySelector('[data-testid=balance]')?.textContent).toBe('1,000 tokens');
+  });
+
+  it('keeps the unit in an element of its own and shows a dash, with no unit, when the balance is not known', () => {
+    const known = renderHeader(me, vi.fn());
+    const unknown = renderHeader({ ...me, balance: null }, vi.fn());
+
+    expect(known.element.querySelector('.balance .balance-unit')?.textContent).toBe('tokens');
+    expect(balanceText(unknown.element)).toBe('—');
+
+    unknown.setBalance(5);
+    expect(balanceText(unknown.element)).toBe('5 tokens');
+  });
+
+  it('names the logout button by its text, which an icon accompanies', () => {
+    const onLogout = vi.fn();
+    const { element } = renderHeader(me, onLogout);
+
+    const logout = element.querySelector<HTMLButtonElement>('.logout')!;
+    logout.click();
+
+    expect(logout.textContent).toBe('Log out');
+    expect(logout.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(onLogout).toHaveBeenCalledOnce();
+  });
+});
+
+describe('renderHeader connection status', () => {
+  const states = ['connected', 'connecting', 'offline', 'reconnecting'] as const;
+
+  it.each([
+    ['connected', 'Connected'],
+    ['connecting', 'Connecting…'],
+    ['offline', 'Offline'],
+    ['reconnecting', 'Reconnecting…'],
+  ] as const)('shows an icon and the word for %s', (state, word) => {
+    const header = renderHeader(me, vi.fn());
+    const status = header.element.querySelector<HTMLElement>('.status')!;
+    expect(status.hidden).toBe(true);
+
+    header.setStatus(state);
+
+    expect(status.hidden).toBe(false);
+    expect(status.dataset.status).toBe(state);
+    expect(status.textContent).toBe(word);
+    expect(status.querySelector('svg path')).not.toBeNull();
+  });
+
+  it('draws a different icon for each state, so the state never rests on color alone', () => {
+    const header = renderHeader(me, vi.fn());
+    const status = header.element.querySelector<HTMLElement>('.status')!;
+
+    const icons = states.map((state) => {
+      header.setStatus(state);
+      return status.querySelector('svg')?.outerHTML;
+    });
+
+    expect(new Set(icons).size).toBe(states.length);
+  });
+
+  it('hides the status again when there is none to show', () => {
+    const header = renderHeader(me, vi.fn());
+    const status = header.element.querySelector<HTMLElement>('.status')!;
+    header.setStatus('reconnecting');
+
+    header.setStatus('idle');
+
+    expect(status.hidden).toBe(true);
+  });
+});
+
 describe('renderHeader notices and added tokens', () => {
   beforeEach(() => {
     vi.useFakeTimers();

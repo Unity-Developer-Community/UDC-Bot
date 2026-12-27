@@ -21,7 +21,7 @@ export interface BlackjackScreenDeps {
   mountStage?: (container: HTMLElement) => Promise<{ destroy: () => void; stage: BlackjackStage }>;
 }
 
-/** Loads Phaser only when blackjack is opened, so the lobby stays light. */
+/** Imported here, not at the top, so the login and closed pages (and the tests) never load Phaser; the room has already loaded it when blackjack opens. */
 async function mountPhaserStage(container: HTMLElement): Promise<{ destroy: () => void; stage: BlackjackStage }> {
   const [{ default: Phaser }, { BlackjackScene }] = await Promise.all([import('phaser'), import('@/games/blackjack/blackjackScene')]);
   return new Promise((resolve) => {

@@ -16,6 +16,8 @@ export interface BlackjackTableScreen {
 
 export interface BlackjackTableScreenDeps {
   api: BlackjackTableApi;
+  /** Called with whether the member is at a table, seated or watching, or on the way to one: the screen must then stay open. */
+  onAtTable?: (atTable: boolean) => void;
   onBack: () => void;
   onBalance: (balance: number) => void;
   /** Starts the table drawing. Replaceable in tests, where there is no canvas. */
@@ -24,7 +26,7 @@ export interface BlackjackTableScreenDeps {
   now?: () => number;
 }
 
-/** Loads Phaser only when a table is opened, so the lobby stays light. */
+/** Imported here, not at the top, so the login and closed pages (and the tests) never load Phaser; the room has already loaded it when a table opens. */
 async function mountPhaserStage(container: HTMLElement): Promise<{ destroy: () => void; stage: TableStage }> {
   const [{ default: Phaser }, { BlackjackTableScene }, { STAGE }] = await Promise.all([import('phaser'), import('@/games/blackjackTable/blackjackTableScene'), import('@/games/poker/layout')]);
   return new Promise((resolve) => {
@@ -35,7 +37,8 @@ async function mountPhaserStage(container: HTMLElement): Promise<{ destroy: () =
       backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--color-surface').trim(),
       height: STAGE.height,
       parent: container,
-      scale: { autoCenter: Phaser.Scale.CENTER_HORIZONTALLY, mode: Phaser.Scale.FIT },
+      // The box is hidden, so 0 px high, when the game starts: Phaser would then style it itself and cut the canvas's frame.
+      scale: { autoCenter: Phaser.Scale.CENTER_HORIZONTALLY, expandParent: false, mode: Phaser.Scale.FIT },
       scene,
       type: Phaser.AUTO,
       width: STAGE.width,
@@ -277,6 +280,7 @@ export function renderBlackjackTableScreen(deps: BlackjackTableScreenDeps): Blac
     tables.element.hidden = phase !== 'list';
     tableSection.hidden = !atTable;
     backButton.hidden = atTable;
+    deps.onAtTable?.(atTable || (phase === 'list' && state.busy));
     leaveButton.hidden = !atTable;
     leaveButton.disabled = state.busy;
     message.textContent = phase === 'closed' ? 'The casino is closed right now. Come back later.' : state.message;

@@ -1,10 +1,12 @@
 # #413 Web casino: a walkable 2D room, first prototype
 
-Status: approved ("Continue the plan", 2026-12-08); #413.0 done; next: #413.1, which ends at the user's look at the room (stops the run). Board pictures: `C:\Users\pierr\AppData\Local\Temp\claude\s\531304953141\scratchpad\pictures` (13 PNGs: `room-*`, `hud-*`, `slots-panel-*`); boards, canvas runtime and `render-boards.mjs` sit beside them in `boards` and `tools` (`node render-boards.mjs` there makes the pictures again; the boards come from the canvas page `Web casino #411`).
+Status: approved ("Continue the plan", 2026-12-08); #413.0 and #413.1 done. Next: the user's look at the room, the header and a game in the dialog (stops the run), then #413.2. The check tools are in the temporary folder `C:\Users\pierr\AppData\Local\Temp\claude\s\069641275538\scratchpad\old`: `tools` (`harness.mjs` fakes the server, `check-*.mjs` take the screenshots, `render-boards.mjs` makes the board pictures), `boards` and `pictures` (16 PNGs). If that folder is gone, get the boards again from the canvas page `Web casino #411`, with `artifact-type/dc-runtime.js` saved beside them as `support.js`, and rebuild the tools from the Write and Edit calls in the maintainer's session logs of 2026-12-08.
 
 ## Goal
 
 Members walk around a top-down casino room in the browser instead of picking games from a list, walk up to a slot machine or a blackjack table, press a key, and the game opens as a large dialog over the room; the whole casino looks like a web game. This plan is the prototype (your own avatar, walking, slots and solo blackjack); other players, emotes and the other games in the room come after it, still under #413.
+
+Started at: caf3cc66
 
 ## Acceptance criteria
 
@@ -55,11 +57,21 @@ Needs you: nothing.
 
 Depends on: #413.0.
 
-- [ ] A reusable headless check (a Playwright script in the scratchpad) that fakes `/api/me`, the SignalR negotiation and the `/hub/casino` WebSocket, can add the CSP header to the built files, and takes screenshots; the later items reuse it.
-- [ ] Add the font package; rewrite the tokens and base rules in `src/style.css`; restyle the header (floating over the room, `Lobby` button); correct the stale comments.
-- [ ] `src/views/dialog.ts` with tests; `app.ts`: the room replaces the lobby page, `Lobby` and `showLobby` use the dialog, a reload resumes a table in it; update `src/app.test.ts` (clicks that select by position or reach the lobby directly), `src/appClaim.test.ts` and `src/views/header.test.ts`.
-- [ ] `src/room/layout.ts`, `art.ts`, `roomScene.ts`, `roomPage.ts`: the static room with the avatar at the start point, the camera rules (AC9), the failure fallback (AC10).
-- [ ] Lint, `tsc`, vitest, build, `npm audit`; the `color-pairs` check; screenshots beside the board pictures (AC1, AC8, AC9, AC11).
+- [x] A reusable headless check (a Playwright script in the scratchpad) that fakes `/api/me`, the SignalR negotiation and the `/hub/casino` WebSocket, can add the CSP header to the built files, and takes screenshots; the later items reuse it.
+- [x] Add the font package; rewrite the tokens and base rules in `src/style.css`; restyle the header (floating over the room, `Lobby` button); correct the stale comments.
+- [x] `src/views/dialog.ts` with tests; `app.ts`: the room replaces the lobby page, `Lobby` and `showLobby` use the dialog, a reload resumes a table in it; update `src/app.test.ts` (clicks that select by position or reach the lobby directly), `src/appClaim.test.ts` and `src/views/header.test.ts`.
+- [x] `src/room/layout.ts`, `art.ts`, `roomScene.ts`, `roomPage.ts`: the static room with the avatar at the start point, the camera rules (AC9), the failure fallback (AC10).
+- [x] Lint, `tsc`, vitest, build, `npm audit`; the `color-pairs` check; screenshots beside the board pictures (AC1, AC8, AC9, AC11).
+
+Decided during the run: the room's camera rule is a pure file of its own, `src/room/camera.ts`, so it is tested without Phaser.
+Decided during the run: the dialog tells the app when it opens and closes (`onOpen`, `onClose`), so the app makes the room `inert` before the focus moves in and lifts it before the focus returns (an inert element cannot take focus); the alternative was the app wrapping `close()`. The lobby list that replaces an unavailable room and the one in the dialog are two renders of the same list, not one element moved between them.
+Decided during the run: the member's picture loads through an own `Image` with CORS (`src/room/avatar.ts`), not through Phaser's loader option: the same request, and it can be tested. Phaser's `pixelArt` option is not used because it roughens the avatar and the texts; each pixel picture is set to nearest-neighbor on its own (`render.pixelArt: true` would change that).
+Decided during the run: the canvas is drawn in device pixels (`src/room/stageSize.ts`), so the pixel art stays sharp on phones and on screens set to 125 to 150 %; Phaser's `RESIZE` mode counts in CSS pixels and would blur it.
+Decided during the run: starting values the board does not give: avatar radius 21 px, start point (640, 631), reach 48 px at a machine and 110 px at a table, tag text cut with `…` beyond 140 px; limits of 3 s for the font, 4 s for the picture and 15 s for the room.
+Decided during the run: the pixel frame is four hard shadows defined once in `src/style.css`; framed elements carry a 4 px margin because shadows paint outside, and the games' canvases carry the gold frame, not their boxes, so the letterbox shows no empty bands (`border-image` was the alternative). The dim layer is the token `--color-dim`.
+Decided during the run: slots and solo blackjack fit the dialog without scrolling because their stage is the one part that shrinks (a flex column; a `max-height` from the dialog's height was the alternative). Poker and the blackjack tables still have controls below the fold at 1280 × 720; the same rule would fit them, and AC5 names only slots and solo blackjack.
+Decided during the run: the dialog follows this plan (24 px at the sides), not the board's centered 976 px panel. The games keep their own column width, so a wide window shows empty space beside them. The rule is the `.dialog` inset in `src/style.css`.
+Decided during the run: while the member is at a shared table (seated or watching), `Close`, Esc and `Lobby` are disabled and `Leave table` or `Stop watching` is the way out, as before the dialog existed: a seat whose screen is gone would still be dealt in and bet. The alternative was to leave the table on close, which folds the hand. The rule is `lockScreen` in `src/app.ts`.
 
 Visible after: every screen has the game look. The room replaces the lobby page with your avatar standing in it; the old list is behind the `Lobby` button, in a dialog.
 Needs you: look at the room, the header and a game in the dialog (screenshots in the report, or run it locally) and approve the look or redirect it (stops the run).

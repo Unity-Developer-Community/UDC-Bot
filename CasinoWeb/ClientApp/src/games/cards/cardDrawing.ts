@@ -4,7 +4,7 @@ import type { Card } from '@/protocol';
 
 import { isRedSuit, suitSymbol } from '@/games/cards/cardText';
 
-/** A theme token of the page, so the canvas follows the light and dark themes like the rest of it. */
+/** A theme token of the page, so the canvas has the colors of the rest of it. */
 export function themeToken(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
@@ -24,7 +24,7 @@ export interface CardSize {
 
 /**
  * The shapes of a card centered on (0, 0): its face, or its back when `card` is null. Card faces are pictures, like the
- * slot symbols, so they keep their colors in both themes; the suit symbol and the rank carry the meaning, not the color.
+ * slot symbols, so their colors are not theme tokens; the suit symbol and the rank carry the meaning, not the color.
  */
 export function drawCard(scene: Phaser.Scene, card: Card | null, { height, width }: CardSize): Phaser.GameObjects.GameObject[] {
   const outline = colorNumber(themeToken('--color-border'));

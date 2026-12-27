@@ -20,7 +20,7 @@ export default defineConfig({
   build: {
     // Kestrel serves the built files from wwwroot in production.
     emptyOutDir: true,
-    // Phaser alone is about 1.4 MB; it is a separate chunk that loads only when a game opens.
+    // Phaser alone is about 1.4 MB; it is a separate chunk, loaded when the room starts and never on the login and closed pages.
     chunkSizeWarningLimit: 1500,
     outDir: '../wwwroot',
   },
