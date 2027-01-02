@@ -13,6 +13,7 @@ public class TemporaryChannelServiceTests(CasinoDatabaseFixture db) : IClassFixt
     [InlineData(12, null, false, 12)]
     [InlineData(12, 1, false, 36)]
     [InlineData(null, 7, false, 168)]
+    [InlineData(null, 60, false, 1440)]
     [InlineData(null, 7, true, 168)]
     [InlineData(null, 365, true, 8760)]
     public void ParseRetention_Accepts(int? hours, int? days, bool forum, int expected) =>
@@ -21,7 +22,7 @@ public class TemporaryChannelServiceTests(CasinoDatabaseFixture db) : IClassFixt
     [Theory]
     [InlineData(0, null, false)]
     [InlineData(-5, null, false)]
-    [InlineData(null, 8, false)]
+    [InlineData(null, 61, false)]
     [InlineData(24, null, true)]
     [InlineData(null, 366, true)]
     [InlineData(null, int.MaxValue, true)]

@@ -20,7 +20,7 @@ public sealed class TemporaryChannelService
 {
     private const string ServiceName = nameof(TemporaryChannelService);
 
-    public const int DefaultChannelHours = 24, MinChannelHours = 1, MaxChannelHours = 7 * 24;
+    public const int DefaultChannelHours = 24, MinChannelHours = 1, MaxChannelHours = 60 * 24;
     public const int DefaultForumHours = 28 * 24, MinForumHours = 7 * 24, MaxForumHours = 365 * 24;
 
     /// <summary>The preview stops counting here, after ten requests.</summary>
